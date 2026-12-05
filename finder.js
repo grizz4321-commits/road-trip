@@ -62,7 +62,7 @@ const sideWord=v=>v>0?' on the left':v<0?' on the right':'';
 function mk(sub,name,d,o={}){
   const S=SPOT[sub];name=str(name,80);const sw=sideWord(o.side||0);
   const look=['donut','icecream','burger'].includes(sub)?S.look(name,sw):['tower','radio','fire','playground'].includes(sub)?S.look(sw):S.look(name);
-  return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look,w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0,lat:o.lat,lon:o.lon,r:o.r,why:o.why||''};
+  return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look,w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0,lat:o.lat,lon:o.lon,r:o.r,len:o.len,why:o.why||''};
 }
 const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -471,7 +471,7 @@ function sceneryCands(ix,land,elev){
       const valley=rise>=20;
       if(open>=.6&&built<=.25&&valley){
         const d=k*100+len/2;
-        out.push(mk('flats','The Flats',d,{prec:true,bonus:Math.min(1,len/5000)+(valley?Math.min(1.5,rise/40):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, ${Math.round(built*100)}% built, valley rise ${Math.round(rise)}m`}));
+        out.push(mk('flats','The Flats',d,{prec:true,len,bonus:Math.min(1,len/5000)+(valley?Math.min(1.5,rise/40):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, ${Math.round(built*100)}% built, valley rise ${Math.round(rise)}m`}));
       }
       k=j+1;
     }else k++;
@@ -526,7 +526,7 @@ function chooseStops(cands,total,durS,customs,adj){
       if(x.used||x.score<floor)continue;
       let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
       for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
-      if(ok&&v>bv){bv=v;best=x;}
+      if(ok&&v>=floor&&v>bv){bv=v;best=x;}
     }
     if(!best)break;
     best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;if(best.full)names[norm(best.full)]=(names[norm(best.full)]||0)+1;
@@ -551,6 +551,8 @@ async function findStops(ix,durS,opts={}){
       const cn=list.find(x=>x.sub==='corner'&&Math.abs(x.d-l.d)<400);if(cn&&!cn.lit){cn.lit=true;cn.s+=3;cn.d=l.d;cn.why+=', stoplight';cn.look=`Here comes ${cn.full}! Watch the traffic light. Is it red or green?`;}
     }
     /* The first crossroads with a stoplight gets the fun name. */
+    /* A flat valley with a town in it is the town, not open fields. */
+    for(let i=list.length-1;i>=0;i--){const f=list[i];if(f.sub==='flats'&&list.some(t=>['town','city','village'].includes(t.sub)&&Math.abs(t.d-f.d)<f.len/2+300&&t.why&&parseFloat(t.why)<=700))list.splice(i,1);}
     list.forEach(x=>{if(opts.nick){const n=opts.nick(x);if(n){x.n=n.t;x.boost=2;if(n.look)x.look=n.look;}}});
     const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix.total,durS,customs,adj);
     /* The first crossroads with a stoplight on the list gets the fun name. */
