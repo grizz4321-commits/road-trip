@@ -11,7 +11,7 @@
    queries for details the tiles leave out (water towers, stoplights), Wikipedia for fame,
    and a state-name lookup for state lines. Any source can fail; the rest still work. */
 const Finder=(()=>{
-const OVERPASS=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 
 /* What kids see and hear. s = how exciting it is, w = miles of warning before it. */
 const SPOT={
@@ -163,6 +163,7 @@ async function tileSource(ix,acc){
     }
     if(lc.length)T.lc.set(tl.x+'/'+tl.y,lc);
     /* Building outlines tell towns from open country far better than land-use maps do here. */
+    T.bf=(T.bf||0)+(L.building||[]).length;
     for(const f of L.building||[]){const q=f.g[0]&&f.g[0][0];if(!q||q[0]<0||q[1]<0||q[0]>=f.e||q[1]>=f.e)continue;const ll=MVT.toLL(tl.z,tl.x,tl.y,f.e)(q),k=Math.floor(ll[0]*500)+','+Math.floor(ll[1]*500);T.bld.set(k,(T.bld.get(k)||0)+1);}
   };
   const wide1=(tl,L)=>{
@@ -175,7 +176,7 @@ async function tileSource(ix,acc){
     MVT.fetchTiles(near,['waterway','water','transportation','poi','place','landcover','landuse','park','building'],near1,{par:8}),
     MVT.fetchTiles(wide,['place','aerodrome_label','mountain_peak','water_name'],wide1,{par:4})
   ]);
-  T.stat={near:near.length,ok:rn.ok,bad:rn.bad,wide:wide.length,wok:rw.ok,z};
+  T.stat={near:near.length,ok:rn.ok,bad:rn.bad,wide:wide.length,wok:rw.ok,z,bf:T.bf||0,bcells:T.bld.size,bsum:[...T.bld.values()].reduce((a,b)=>a+b,0)};
   if(!rn.ok&&!rw.ok)throw new Error('tiles');
   acc.tiles=T;
   return T;
@@ -301,13 +302,13 @@ async function overpass(q,ms){
 }
 async function detailSource(ix,acc){
   const B=boxes(ix,6000,700),groups=[];
-  for(let i=0;i<B.length;i+=8)groups.push(B.slice(i,i+8));
+  for(let i=0;i<B.length;i+=5)groups.push(B.slice(i,i+5));
   const els=[];let ok=0,bad=0,gi=0;
   async function worker(){
     while(gi<groups.length){
       const g=groups[gi++];
       const q=`[out:json][timeout:20];(${g.map(b=>`nwr["man_made"="water_tower"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
-      try{els.push(...(await overpass(q,25000)).slice(0,4000));ok++;}catch(e){bad++;}
+      try{els.push(...(await overpass(q,12000)).slice(0,4000));ok++;}catch(e){bad++;}
     }
   }
   await Promise.all([worker(),worker()]);
@@ -515,16 +516,16 @@ function merge(list,fame){
 function chooseStops(cands,total,durS,customs,adj){
   const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(10,Math.round(mins/12)));
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
-  const gap=Math.max(1500,total/(N+1)*.6),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
+  const gap=Math.max(1500,total/(N+1)*.5),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
-  const floor=2.5,picked=[...customs],count={},names={};
+  const floor=4,picked=[...customs],count={},names={};
   for(;;){
     if(picked.length-customs.length>=N)break;
     let best=null,bv=-1e9;
     for(const x of pool){
       if(x.used||x.score<floor)continue;
       let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
-      for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=3*(1-dd/gap);}
+      for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
       if(ok&&v>bv){bv=v;best=x;}
     }
     if(!best)break;
