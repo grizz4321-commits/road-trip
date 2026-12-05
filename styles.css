@@ -154,3 +154,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .pic svg{width:36px;height:36px}
 .pic[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#sc .bd.skip{opacity:.38;filter:grayscale(1)}
+#sc .post.skip,#sc .lb.skip{opacity:.4}
+#sc .rd.side{stroke:var(--road);opacity:.92}
