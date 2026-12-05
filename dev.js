@@ -27,6 +27,7 @@
     const T=res.acc.tiles;
     if(T){
       log('\nWATERWAY CROSSINGS (raw):');T.ww.sort((x,y)=>x.d-y.d).forEach(x=>log(`  mi ${(x.d/MI).toFixed(2)} ${x.cls} ${x.name}${x.culvert?' (culvert)':''}`));
+      log('RIVER BESIDE ROAD (raw, by name): '+[...new Set(T.ws.map(x=>x.name))].map(n=>{const a=T.ws.filter(x=>x.name===n);return `${n||'?'} ${(Math.min(...a.map(x=>x.d))/MI).toFixed(1)}-${(Math.max(...a.map(x=>x.d))/MI).toFixed(1)}mi min ${Math.round(Math.min(...a.map(x=>x.off)))}m`;}).join('; '));
       log('\nWATER AREA EDGES: '+T.wp.sort((x,y)=>x.d-y.d).map(x=>(x.d/MI).toFixed(2)+x.cls[0]).join(' '));
       log('BRIDGES: '+T.br.sort((x,y)=>x.d0-y.d0).map(x=>(x.d0/MI).toFixed(2)+'+'+Math.round(x.d1-x.d0)+'m').join(' '));
       log('PLACES within 1km: '+[...T.place.values()].map(p=>({p,n:nearest(ix,p.lat,p.lon,1200)})).filter(x=>x.n.off<=1000).sort((x,y)=>x.n.d-y.n.d).map(({p,n})=>`${(n.d/MI).toFixed(1)} ${p.name}(${p.cls},${Math.round(n.off)}m)`).join(', '));

@@ -20,6 +20,7 @@ const SPOT={
   long:{k:'bridge',s:9,w:.4,t:()=>'Long bridge',look:()=>'This is a really long bridge! What can you see down below?'},
   canal:{k:'bridge',s:7.5,w:.4,t:n=>n&&n.length<=16?n:'Canal',look:n=>n?`We're crossing the ${n}! Boats ride on it like a water road!`:'We\'re crossing a canal! Boats ride on it like a water road!'},
   river:{k:'bridge',s:6.5,w:.4,t:n=>n&&n.length<=16?n:'River bridge',look:n=>n?`We're crossing the ${n}! Look down at the water!`:"We're crossing a river! Look down at the water!"},
+  riverside:{k:'lake',s:4,w:.3,t:n=>n&&n.length<=16?n:'River',look:n=>`Look out the window! ${n?"That's "+n:"There's a river"} right beside the road!`},
   creek:{k:'bridge',s:3,w:.3,t:n=>n&&n.length<=16?n:'Creek',look:n=>n?`Quick, look down! It's ${n}!`:'Quick, look down at the creek!'},
   train:{s:5.5,w:.3,t:()=>'Train tracks',look:()=>"We're crossing train tracks! Can you spot a train?"},
   trainup:{k:'train',s:5,w:.3,t:()=>'Train bridge',look:()=>"We're going under a train bridge! Is a train up there?"},
@@ -55,7 +56,7 @@ const SPOT={
   flats:{k:'field',s:7,w:.6,t:n=>n||'The Flats',look:()=>"Look how flat it is! The fields go on and on. How far can you see?"},
   valley:{k:'peak',s:5,w:.5,t:()=>'Big hill',look:()=>'Down, down, down the big hill! Can you feel it in your tummy?'}
 };
-const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
+const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',riverside:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
   trainup:'train',traindown:'train',station:'train',radio:'tower',donut:'treat',icecream:'treat',burger:'treat',flats:'scenery',valley:'scenery',forest:'scenery'};
 const grp=x=>GROUP[x.sub]||x.sub;
 const sideWord=v=>v>0?' on the left':v<0?' on the right':'';
@@ -109,7 +110,7 @@ async function tileSource(ix,acc){
   if(near.length>450){z=13;near=MVT.tilesNear(c,cum,13,250,4000);}
   if(near.length>450)near=near.filter((t,i)=>i%Math.ceil(near.length/450)===0);
   const wz=total>300000?10:11,wide=MVT.tilesNear(c,cum,wz,6000,400);
-  const T={z,ww:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
+  const T={z,ww:[],ws:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
   const inTile=(tl,lat,lon)=>{const x=MVT.lon2x(lon,tl.z)-tl.x,y=MVT.lat2y(lat,tl.z)-tl.y;return x>=0&&x<1&&y>=0&&y<1;};
   const nm=p=>str(p['name:en'],80)||str(p.name,80);
   const addPlace=(p,ll,src)=>{
@@ -123,6 +124,11 @@ async function tileSource(ix,acc){
       for(const part of f.g){
         const g=part.map(MVT.toLL(tl.z,tl.x,tl.y,f.e));
         for(const x of crossings(ix,g))if(inTile(tl,x.lat,x.lon))T.ww.push({cls:p.class,name,culvert:p.brunnel==='tunnel',d:x.d,lat:x.lat,lon:x.lon});
+        /* Rivers that run right beside the road for a while can be seen too. */
+        if(p.class!=='stream'&&p.brunnel!=='tunnel')for(let i=0;i<g.length-1;i++){
+          const L=hav(g[i],g[i+1]),n=Math.min(200,Math.ceil(L/50));
+          for(let k=0;k<n;k++){const u=k/n,la=g[i][0]+(g[i+1][0]-g[i][0])*u,lo=g[i][1]+(g[i+1][1]-g[i][1])*u;if(!inTile(tl,la,lo))continue;const q=nearest(ix,la,lo,160);if(q.off<=130)T.ws.push({cls:p.class,name,d:q.d,off:q.off,lat:la,lon:lo});}
+        }
       }
     }
     for(const f of L.water||[]){
@@ -234,6 +240,15 @@ function tileCands(ix,T,fame){
       const c=mk(sub,x.name,d,{prec:true,bonus,...at(d),r:150,why:`water ${Math.round(width)}m, bridge ${Math.round(blen)}m, fame ${f.toFixed(1)}`});
       c.fame=f*.8;out.push(c);if(b)used.add(b);
     }
+  }
+  /* A river alongside the road: the road keeps close to it for at least 400 m. */
+  const wsg=new Map();for(const x of T.ws){const k=x.cls+'|'+norm(x.name);if(!wsg.has(k))wsg.set(k,[]);wsg.get(k).push(x);}
+  for(const [,list] of wsg)for(const g of cluster(list,250)){
+    const d0=g[0].d,d1=g[g.length-1].d;if(d1-d0<400)continue;
+    const x=g.reduce((a,b)=>a.off<b.off?a:b),f=fame.get('w|'+norm(x.name))||0;
+    if(out.some(c=>['river','canal','creek'].includes(c.sub)&&norm(c.full)===norm(x.name)&&c.d>=d0-300&&c.d<=d1+300&&d1-d0<1500))continue;
+    const c=mk('riverside',x.name,d0+150,{prec:true,side:sideAt(ix,x.lat,x.lon,x.d),bonus:Math.min(1.5,(d1-d0)/2000)+(x.cls==='canal'?1:0),lat:x.lat,lon:x.lon,r:300,why:`beside the road ${Math.round(d1-d0)}m, closest ${Math.round(x.off)}m`});
+    c.fame=f*.8;out.push(c);
   }
   /* Wide unnamed water we cross on a bridge still counts. */
   for(const w of water){
@@ -567,7 +582,7 @@ async function findStops(ix,durS,opts={}){
   const push=()=>{try{onUpdate(run());}catch(e){}};
   const T=tileSource(ix,acc).then(async t=>{
     land=landAlong(ix,t);acc.land=land;
-    const names=[...new Set(t.ww.filter(x=>x.name).map(x=>x.name))];
+    const names=[...new Set([...t.ww,...t.ws].filter(x=>x.name).map(x=>x.name))];
     try{fame=await waterFame(names);}catch(e){}
     tileList=tileCands(ix,t,fame);st.tiles='ok';push();
   }).catch(e=>{st.tiles='failed';});
