@@ -543,7 +543,8 @@ function chooseStops(cands,total,durS,customs,adj){
       let best=null,bv=-1e9;
       for(const x of pool){
         if(x.used||x.score<floor)continue;
-        let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
+        const g=grp(x),rep=g==='treat'||g==='fire'||g==='train'?3:x.score>=9?.8:1.6;
+        let v=x.score-rep*(count[g]||0)-4*(names[norm(x.full)]||0),ok=true;
         for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
         if(ok&&v>=floor&&v>bv){bv=v;best=x;}
       }

@@ -8,7 +8,10 @@ Live app: https://grizz4321-commits.github.io/road-trip/
 
 - `index.html`: page structure and the drawings (inline SVG)
 - `styles.css`: all styling (no inline styles, so a strict Content Security Policy can block injected code)
-- `app.js`: all behavior
+- `app.js`: screens, GPS, drawing and the trip itself
+- `finder.js`: picks the things to spot (see below)
+- `mvt.js`: reads OpenStreetMap vector map tiles
+- `geo.js`: shared map math and safe network requests
 - `fonts/`: Fredoka and Nunito, self-hosted (SIL Open Font License, see the `*-OFL.txt` files)
 - `manifest.webmanifest`, `icon-*.png`: lets Android add the app to the home screen
 
@@ -18,9 +21,22 @@ Live app: https://grizz4321-commits.github.io/road-trip/
 | --- | --- | --- |
 | nominatim.openstreetmap.org | Address search | The search text |
 | router.project-osrm.org | Driving route | Start and end coordinates |
-| en.wikipedia.org | Things to spot | Points along the route |
-| overpass-api.de | Things to spot | Points along the route |
+| tiles.openfreemap.org | Rivers, bridges, towns, shops along the way | Which map squares the route passes through |
+| elevation-tiles-prod.s3.amazonaws.com | Hills and flat valleys | Which map squares the route passes through |
+| overpass-api.de (backups: maps.mail.ru, overpass.private.coffee) | Water towers and stoplights | Small boxes around the route |
+| en.wikipedia.org | How famous a place is | Points along the route, names of rivers crossed |
+| nominatim.openstreetmap.org (again) | State lines on long trips | A few points along the route |
 
 GPS positions during a trip never leave the phone. These are free community services meant for light use, which suits personal use. A public Play Store release should move to services with an account and usage terms that fit (for example Google Maps Platform).
 
-Map data © OpenStreetMap contributors (ODbL). Place descriptions from Wikipedia.
+## How stops are picked
+
+The finder tries to point out what a parent would: things you drive over, through or right past
+(rivers and canals, long bridges, tunnels, train tracks, rivers beside the road), standouts close to the road
+(water towers, fire stations, donut and ice cream shops), named crossroads with a stoplight ("Crazy Corner"),
+wide flat valley floors ("The Flats", found from road height), towns and state lines. Bigger and more famous
+counts more; kinds are mixed; quiet roads get a lower bar so short drives still have a few. Every trip also
+gets a stoplight-counting game. Removing, adding or renaming stops teaches it what this family likes, and a
+renamed stop keeps its name on later trips. All of that is stored only on the phone.
+
+Map data © OpenStreetMap contributors (ODbL). Map tiles from OpenFreeMap / OpenMapTiles. Terrain from Mapzen terrain tiles (AWS Open Data). Place descriptions from Wikipedia.
