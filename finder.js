@@ -282,7 +282,10 @@ function tileCands(ix,T,fame){
   for(const p of T.place.values()){
     const lim=p.cls==='city'?4000:p.cls==='town'?1500:p.cls==='village'?700:250;
     const n=nearest(ix,p.lat,p.lon,lim);if(n.off>lim)continue;
-    out.push(mk(p.cls,p.name,n.d,{prec:true,bonus:.5-n.off/lim,lat:p.lat,lon:p.lon,r:lim,why:`${Math.round(n.off)}m from road`}));
+    const t=mk(p.cls,p.name,n.d,{prec:true,bonus:.5-n.off/lim,lat:p.lat,lon:p.lon,r:lim,why:`${Math.round(n.off)}m from road`});
+    /* A town we only pass by on the highway: you see its sign, not its streets. */
+    if(n.off>1200){t.s-=2;t.far=true;t.look=`We're passing ${p.name}! Can you spot its sign?`;}
+    out.push(t);
     /* A crossroads named "… Corners" that we drive through is a landmark on a quiet road. */
     if(/\bcorners?$/i.test(p.name)&&n.off<=250)out.push(mk('corner',p.name,n.d,{prec:true,lat:p.lat,lon:p.lon,r:250,why:'named corner'}));
   }
@@ -379,7 +382,7 @@ async function wikiCands(ix,acc){
   const out=[],fame=[];
   for(const pg of pages.values()){
     const cl=wclass(str(pg.description,200).toLowerCase());if(!cl)continue;
-    const name=str(pg.title,120).split(',')[0].replace(/\s*\(.*\)$/,'').trim().slice(0,80);if(!name)continue;
+    const name=str(pg.title,120).replace(/\s*\([^)]*\)/g,'').split(',')[0].trim().slice(0,80);if(!name)continue;
     const f=fameOf(pg.length);
     if(cl.fameOnly){fame.push({sub:cl.sub,name,f});continue;}
     const co=Array.isArray(pg.coordinates)&&pg.coordinates[0];if(!co||!okLL(co.lat,co.lon))continue;
@@ -508,6 +511,7 @@ function sceneryCands(ix,land,elev){
 function merge(list,fame){
   const fm=new Map();fame.forEach(x=>{const k=x.sub+'|'+norm(x.name);fm.set(k,Math.max(fm.get(k)||0,x.f));});
   list.forEach(x=>{const k=x.sub+'|'+norm(x.full);if(fm.has(k))x.fame=Math.max(x.fame,fm.get(k));});
+  list.forEach(x=>{if(x.far)x.fame=Math.min(x.fame,.8);});
   list.sort((a,b)=>(b.prec-a.prec)||(b.s+b.fame-a.s-a.fame));
   const kept=[];
   for(const x of list){
@@ -522,7 +526,8 @@ function merge(list,fame){
     m.fame=Math.max(m.fame,x.fame);
     if(!m.full&&x.full)m.full=x.full;
     if(m.sub==='long'&&['river','canal'].includes(x.sub)&&x.full){m.look=`We're on a long bridge over the ${x.full}! Look down at the water!`;}
-    if(!m.prec&&x.prec){m.d=x.d;m.prec=true;m.lat=x.lat;m.lon=x.lon;m.r=x.r;}
+    if(!m.prec&&x.prec){m.d=x.d;m.prec=true;m.lat=x.lat;m.lon=x.lon;m.r=x.r;if(x.far){m.far=true;m.look=x.look;m.s=Math.min(m.s,x.s);}}
+    if(m.far||x.far&&m.prec===x.prec){m.fame=Math.min(m.fame,.8);}
   }
   return kept;
 }
