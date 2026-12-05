@@ -33,10 +33,11 @@ function cleanTrip(t){
   const total=t.total;
   const stops=(Array.isArray(t.stops)?t.stops:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,total)).slice(0,20)
     .map(x=>({n:str(x.n,40)||'Stop',full:str(x.full,80),k:x.k,m:x.m,look:str(x.look,160)||'Look out your window!',w:fin(x.w,.05,3)?x.w:.5,c:x.c===true,
-      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined})).sort((a,b)=>a.m-b.m);
+      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,sd:x.sd===true})).sort((a,b)=>a.m-b.m);
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
     dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,mi:fin(t.mi,0,total)?t.mi:0,
-    mode:t.mode==='fake'||t.mode==='gps'?t.mode:null,said:Array.isArray(t.said)?t.said.filter(Number.isInteger).slice(0,20):[],
+    mps:fin(t.mps,.5,80)?t.mps:Math.max(.5,Math.min(80,total*MI/(fin(t.dur,1,1e7)?t.dur:total*65))),
+    mode:t.mode==='fake'||t.mode==='gps'?t.mode:null,
     half:t.half===true,almost:t.almost===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'pup'};
 }
 const loadRecent=()=>(Array.isArray(store.get('awty-recent',[]))?store.get('awty-recent',[]):[]).map(cleanPlace).filter(Boolean).slice(0,6);
@@ -453,7 +454,7 @@ $('planBtn').addEventListener('click',async()=>{
     else if(found.partial)note='Part of the landmark finder was busy, so there may be fewer stops than usual.';
     const stops=found.stops;ideas=found.ideas;
     const nick=($('nick').value.trim()||dest.name).slice(0,26);
-    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,stops,mi:0,mode:null,said:[],half:false,arrived:false,trav});
+    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,mps:fin(rt.distance,1,1e8)&&rt.duration>0?rt.distance/rt.duration:undefined,stops,mi:0,mode:null,half:false,arrived:false,trav});
     if(!trip)throw new Error('That route could not be used. Try again.');
     const rec=loadRecent().filter(p=>Math.abs(p.lat-dest.lat)+Math.abs(p.lon-dest.lon)>.0005);
     rec.unshift(cleanPlace({nick,name:dest.name,full:dest.full,lat:dest.lat,lon:dest.lon}));store.set('awty-recent',rec.slice(0,6));renderRecent();
@@ -546,20 +547,25 @@ $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
 
 /* ---------- kids screen ---------- */
 const sc=$('sc');
+let tripGen=0,offSince=0,farHits=0,jumpHits=0,trail=[],departD=0,lastAccept=0,lastReroute=0,rerouting=false,bannerUntil=0;
 let arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,lastIdx=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
 const FAKE=[180,60,20];
 
 function startTrip(m){
-  trip.mode=m;trip.mi=0;trip.said=[];trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
+  trip.mode=m;trip.mi=0;trip.stops.forEach(x=>{x.sd=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
   store.set('awty-trip',trip);
   enterKids(true);
 }
-function enterKids(fresh){
-  mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;lastIdx=null;hudKey='';
+function layoutTrip(){
   TOT=Math.max(.1,trip.total);
   ST=[{n:'Start',k:'home',m:0},...trip.stops.filter(x=>x.m<TOT),{n:trip.to,k:'goal',m:TOT}];
   for(let i=1;i<ST.length-1;i++){const w=Math.min(ST[i].w||.5,Math.max(.15,(ST[i].m-ST[i-1].m)*.6));ST[i].wb=w;ST[i].wa=Math.min(.3,w*.5);}
-  trip.cum=cumOf(trip.c);
+  trip.cum=cumOf(trip.c);lastIdx=null;hudKey='';
+}
+function enterKids(fresh){
+  mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;
+  tripGen++;offSince=0;farHits=0;jumpHits=0;trail=[];lastAccept=0;rerouting=false;bannerUntil=0;
+  layoutTrip();
   $('setup').hidden=true;$('kids').hidden=false;$('menu').hidden=true;
   $('destName').textContent=trip.to;$('arriveTo').textContent='Hello, '+trip.to+'!';
   $('arrive').hidden=!arrived;
@@ -586,27 +592,90 @@ function startGPS(){
   watchId=navigator.geolocation.watchPosition(onPos,e=>{note.hidden=false;note.textContent=e.code===1?'Location is blocked for this site':'Looking for GPS…';},{enableHighAccuracy:true,maximumAge:3000,timeout:30000});
 }
 function stopGPS(){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}}
+function gpsNote(text){const n=$('gpsNote');n.hidden=!text;if(text)n.textContent=text;}
 function onPos(p){
   const {latitude:lat,longitude:lon,accuracy,speed}=p.coords;
-  if(!okLL(lat,lon)||!(accuracy<=150))return; /* ignore rough fixes; car GPS is usually 5-20 m */
-  lastLoc=[lat,lon];lastFix=Date.now();
+  if(!okLL(lat,lon)||!(accuracy<=150)||!trip)return; /* ignore rough fixes; car GPS is usually 5-20 m */
+  const now=Date.now();lastLoc=[lat,lon];lastFix=now;moving=(speed||0)>1.5;
   const c=trip.c,cum=trip.cum;
   let pr=lastIdx==null?project(c,cum,lat,lon,0,c.length):project(c,cum,lat,lon,lastIdx-40,lastIdx+600);
   if(pr.off>1500)pr=project(c,cum,lat,lon,0,c.length);
-  const note=$('gpsNote');
-  if(pr.off>3000){note.hidden=false;note.textContent='Off the planned road';}else note.hidden=true;
-  lastIdx=pr.i;
-  const along=pr.d/MI;
-  moving=(speed||0)>1.5;
   /* Arrival needs a precise fix right at the destination, seen twice in a row (or once while stopped).
      Until then the driver waits just short of the finish instead of celebrating early. */
   const dDest=hav([lat,lon],trip.dest),remain=cum[cum.length-1]-pr.d;
   if(accuracy<=60&&(dDest<=35||(remain<=25&&dDest<=80))){
     arriveHits++;
-    if(arriveHits>=2||(speed!=null&&speed<1.5)){target=TOT;return;}
+    if(arriveHits>=2||(speed!=null&&speed<1.5)){target=TOT;gpsNote('');return;}
   }else arriveHits=0;
-  const capped=Math.min(along,TOT-.012);
-  if(capped>=target||target-capped>.25)target=Math.max(0,capped);
+  /* Off the planned road: the driver waits where we left it. After a real detour (a minute away
+     while moving, or half a mile off), ask for a new road from here and keep all progress. */
+  if(pr.off>250&&dDest>400){
+    if(!offSince){offSince=now;departD=target*MI;trail=[];farHits=0;}
+    const lastT=trail[trail.length-1];
+    if(!lastT||hav(lastT,[lat,lon])>25){if(trail.length<3000)trail.push([lat,lon]);}
+    farHits=pr.off>800?farHits+1:0;
+    const due=(now-offSince>60000&&(speed==null||speed>3))||farHits>=2;
+    if(!rerouting)gpsNote(due&&now-lastReroute<120000?'Off the planned road':'Taking a little detour…');
+    if(due&&!rerouting&&now-lastReroute>=120000)reroute();
+    return;
+  }
+  if(offSince){offSince=0;trail=[];farHits=0;}
+  if(!rerouting)gpsNote('');
+  lastIdx=pr.i;
+  /* Never move backward, and ignore sudden jumps ahead unless the GPS keeps insisting. */
+  const along=Math.min(pr.d/MI,TOT-.012);
+  if(along>target){
+    const maxJump=((now-lastAccept)/1000*45+300)/MI;
+    if(along-target<=maxJump||++jumpHits>=3){target=along;lastAccept=now;jumpHits=0;}
+  }else jumpHits=0;
+}
+async function reroute(){
+  if(rerouting||!lastLoc||!trip||mode!=='gps'||arrived)return;
+  rerouting=true;lastReroute=Date.now();
+  const gen=tripGen,here=lastLoc.slice();
+  gpsNote('Finding a new road…');
+  try{
+    const ll=(la,lo)=>lo.toFixed(6)+','+la.toFixed(6);
+    const r=await getJSON(`https://router.project-osrm.org/route/v1/driving/${ll(here[0],here[1])};${ll(trip.dest[0],trip.dest[1])}?overview=full&geometries=geojson`,{},20000);
+    if(gen!==tripGen||!trip)return;
+    const rt=r&&Array.isArray(r.routes)&&r.routes[0],gc=rt&&rt.geometry&&rt.geometry.coordinates;
+    if(!Array.isArray(gc)||gc.length<2||!fin(rt.duration,1,1e7)||!fin(rt.distance,1,1e8))throw new Error('no route');
+    const nc=gc.filter(q=>Array.isArray(q)&&okLL(q[1],q[0])).map(q=>[q[1],q[0]]);
+    if(nc.length<2)throw new Error('no route');
+    /* New road = the road already driven + the detour we took + the new way from here. */
+    const oc=trip.c,ocum=trip.cum,dep=Math.max(0,Math.min(departD||target*MI,ocum[ocum.length-1]));
+    const prefix=[];for(let i=0;i<oc.length&&ocum[i]<dep;i++)prefix.push(oc[i]);
+    prefix.push(pointAt(oc,ocum,dep));
+    const combined=thin([...prefix,...trail,...nc]),ccum=cumOf(combined);
+    const newIdx=routeIndex(combined,ccum),hereD=nearest(newIdx,here[0],here[1],300).d;
+    const ncum=cumOf(nc),nix=routeIndex(nc,ncum),startD=hereD;
+    const passed=trip.stops.filter(x=>x.m*MI<=dep);
+    const ahead=trip.stops.filter(x=>x.m*MI>dep).map(x=>{
+      const pt=okLL(x.lat,x.lon)?[x.lat,x.lon]:pointAt(oc,ocum,x.m*MI),n=nearest(nix,pt[0],pt[1],400);
+      return n.off<=250?{...x,m:(startD+n.d)/MI}:null;
+    }).filter(Boolean);
+    trip.c=combined;trip.total=ccum[ccum.length-1]/MI;trip.mps=Math.max(.5,Math.min(80,rt.distance/rt.duration));
+    trip.stops=[...passed,...ahead].sort((a,b)=>a.m-b.m);
+    target=Math.max(target,Math.min(hereD/MI,trip.total-.012));lastAccept=Date.now();
+    offSince=0;trail=[];farHits=0;
+    layoutTrip();build();store.set('awty-trip',trip);
+    bannerUntil=Date.now()+9000;gpsNote('');speak("We're taking a different road! Hang on!");
+    /* Look for new things to spot along the new road, in the background. */
+    findStops(nix,rt.duration).then(f=>{
+      if(gen!==tripGen||!trip||!f||!f.stops)return;
+      const gap=1200,want=Math.max(1,Math.round(rt.duration/60/12)),up=trip.stops.filter(x=>x.m*MI>startD);
+      let added=0;
+      for(const x of f.stops){
+        if(up.length+added>=want)break;
+        const m=(startD+x.m*MI)/MI;
+        if(m>=trip.total||trip.stops.some(y=>Math.abs(y.m-m)*MI<gap))continue;
+        trip.stops.push({...x,m});added++;
+      }
+      if(added){trip.stops.sort((a,b)=>a.m-b.m);layoutTrip();build();store.set('awty-trip',trip);}
+    }).catch(()=>{});
+  }catch(e){
+    if(gen===tripGen){gpsNote('Off the planned road');lastReroute=Date.now()-60000;}
+  }finally{if(gen===tripGen)rerouting=false;}
 }
 
 function at(fr){
@@ -715,8 +784,8 @@ function update(p){
     if(i===lk)c+=' near';
     if(G.cls[i]!==c){G.bd[i].setAttribute('class',c);G.cls[i]=c;}
   });
-  const left=Math.max(0,TOT-mi),secs=trip.dur*left/TOT,mins=Math.ceil(secs/60);
-  const key=[nx,lk,nx>0?fmtMi(ST[nx].m-mi):0,mins,arrived].join('|');
+  const left=Math.max(0,TOT-mi),secs=left*MI/trip.mps,mins=Math.ceil(secs/60),ban=Date.now()<bannerUntil;
+  const key=[nx,lk,nx>0?fmtMi(ST[nx].m-mi):0,mins,arrived,ban].join('|');
   if(key===hudKey)return;
   hudKey=key;
   $('stars').textContent=ST.filter((s,i)=>i>0&&i<LAST&&mi>=s.m-.001).length+' of '+(ST.length-2);
@@ -724,7 +793,8 @@ function update(p){
   const c=Math.round(mins/22*2)/2;
   $('toons').textContent=arrived?'':c<=.5?'about half a cartoon':'about '+(c%1?(Math.floor(c)+'½'):c)+' cartoon'+(c>1?'s':'');
   const foot=$('foot');
-  if(arrived){foot.className='foot look';$('footKick').textContent='You did it!';$('footName').textContent='We made it to '+trip.to;$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
+  if(ban&&!arrived){foot.className='foot look';$('footKick').textContent='New road!';$('footName').textContent="We're taking a different road. Hang on!";$('footDist').textContent='';$('footIcon').setAttribute('href','#i-sign');}
+  else if(arrived){foot.className='foot look';$('footKick').textContent='You did it!';$('footName').textContent='We made it to '+trip.to;$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
   else if(lk>=0){foot.className='foot look';$('footKick').textContent='Look out your window!';$('footName').textContent=ST[lk].look;$('footDist').textContent=ST[lk].m-mi>=.05?fmtMi(ST[lk].m-mi)+' mi':'';$('footIcon').setAttribute('href','#i-'+ST[lk].k);}
   else if(nx===LAST&&TOT-mi<=.3&&TOT>1){foot.className='foot look';$('footKick').textContent='Almost there!';$('footName').textContent='Look for '+trip.to+'!';$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
   else if(nx>0){foot.className='foot';$('footKick').textContent=nx===LAST?'Last stop':'Next stop';$('footName').textContent=ST[nx].n;$('footDist').textContent=fmtMi(ST[nx].m-mi)+' mi';$('footIcon').setAttribute('href','#i-'+ST[nx].k);}
@@ -736,7 +806,7 @@ function speak(text){
 }
 function events(){
   const lk=lookIdx();
-  if(lk>0&&!trip.said.includes(lk)){trip.said.push(lk);speak('Look out your window! '+ST[lk].look);}
+  if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak('Look out your window! '+ST[lk].look);}
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
   if(!trip.almost&&!arrived&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
   if(!arrived&&mi>=TOT-.001){
@@ -768,7 +838,8 @@ let holdT=null;
 const gear=$('gear');
 const openMenu=()=>{gear.classList.remove('holding');$('menu').hidden=false;$('sound').checked=sound;$('fakeCtl').hidden=mode!=='fake';
   $('menuInfo').textContent=(mode==='fake'?'Pretend drive':'Following GPS')+` · ${fmtMi(mi)} of ${Math.round(TOT)} miles`;
-  document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===fspd)));};
+  document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===fspd)));
+  $('rerouteBtn').hidden=mode!=='gps'||arrived;};
 gear.addEventListener('pointerdown',e=>{e.preventDefault();try{gear.setPointerCapture(e.pointerId);}catch(x){}gear.classList.add('holding');holdT=setTimeout(openMenu,900);});
 ['pointerup','pointercancel'].forEach(ev=>gear.addEventListener(ev,()=>{clearTimeout(holdT);gear.classList.remove('holding');}));
 gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMenu();}});
@@ -776,9 +847,10 @@ gear.addEventListener('contextmenu',e=>e.preventDefault());
 $('closeMenu').addEventListener('click',()=>{$('menu').hidden=true;});
 $('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound)try{speechSynthesis.cancel();}catch(x){}});
 document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.addEventListener('click',()=>{fspd=+b.dataset.s;document.querySelectorAll('#fakeCtl .seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(!arrived)playing=true;}));
+$('rerouteBtn').addEventListener('click',()=>{$('menu').hidden=true;if(mode==='gps'&&!arrived){departD=target*MI;lastReroute=0;reroute();}});
 $('hereBtn').addEventListener('click',()=>{$('menu').hidden=true;if(!arrived){target=TOT;mi=TOT;}});
-$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.said=[];trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
-$('endBtn').addEventListener('click',()=>{try{localStorage.removeItem('awty-trip');}catch(e){}trip=null;exitKids();$('preview').hidden=true;});
+$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.stops.forEach(x=>{x.sd=false;});trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
+$('endBtn').addEventListener('click',()=>{try{localStorage.removeItem('awty-trip');}catch(e){}tripGen++;trip=null;exitKids();$('preview').hidden=true;});
 
 /* ---------- resume ---------- */
 function showResume(){
