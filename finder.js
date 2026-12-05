@@ -306,12 +306,12 @@ function boxes(ix,len,pad){
 }
 async function overpass(q,ms){
   let err;
-  for(let round=0;round<2;round++){
+  for(let round=0;round<3;round++){
     for(const u of OVERPASS){
       try{const j=await getJSON(u+'?data='+encodeURIComponent(q),{},ms);if(j&&Array.isArray(j.elements))return j.elements;err=new Error('overpass');}
       catch(e){err=e;}
     }
-    await wait(1500);
+    await wait(1500+round*2500);
   }
   throw err;
 }
@@ -535,14 +535,14 @@ function chooseStops(cands,total,durS,customs,adj){
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
   /* A bar for what's worth pointing out. Quiet roads get a lower bar for a few more,
      so a short drive through farm country still has something to look for. */
-  const want=Math.min(N,Math.max(3,Math.ceil(mins/15))),picked=[...customs],count={},names={};
+  const want=Math.min(N,Math.max(3,Math.ceil(mins/20))),picked=[...customs],count={},names={};
   for(const floor of [4,2.5]){
     for(;;){
       const n=picked.length-customs.length;
       if(n>=N||(floor<4&&n>=want))break;
       let best=null,bv=-1e9;
       for(const x of pool){
-        if(x.used||x.score<floor)continue;
+        if(x.used||x.score<floor||(floor<4&&count[grp(x)]))continue;
         const g=grp(x),rep=g==='treat'||g==='fire'||g==='train'?3:x.score>=9?.8:1.6;
         let v=x.score-rep*(count[g]||0)-4*(names[norm(x.full)]||0),ok=true;
         for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
