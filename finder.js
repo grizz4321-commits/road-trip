@@ -518,18 +518,23 @@ function chooseStops(cands,total,durS,customs,adj){
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
   const gap=Math.max(1500,total/(N+1)*.5),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
-  const floor=4,picked=[...customs],count={},names={};
-  for(;;){
-    if(picked.length-customs.length>=N)break;
-    let best=null,bv=-1e9;
-    for(const x of pool){
-      if(x.used||x.score<floor)continue;
-      let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
-      for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
-      if(ok&&v>=floor&&v>bv){bv=v;best=x;}
+  /* A bar for what's worth pointing out. Quiet roads get a lower bar for a few more,
+     so a short drive through farm country still has something to look for. */
+  const want=Math.min(N,Math.max(3,Math.ceil(mins/15))),picked=[...customs],count={},names={};
+  for(const floor of [4,2.5]){
+    for(;;){
+      const n=picked.length-customs.length;
+      if(n>=N||(floor<4&&n>=want))break;
+      let best=null,bv=-1e9;
+      for(const x of pool){
+        if(x.used||x.score<floor)continue;
+        let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
+        for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
+        if(ok&&v>=floor&&v>bv){bv=v;best=x;}
+      }
+      if(!best)break;
+      best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;if(best.full)names[norm(best.full)]=(names[norm(best.full)]||0)+1;
     }
-    if(!best)break;
-    best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;if(best.full)names[norm(best.full)]=(names[norm(best.full)]||0)+1;
   }
   const ideas=pool.filter(x=>!x.used&&x.score>=1.5).sort((a,b)=>b.score-a.score).slice(0,15);
   return {picked:picked.sort((a,b)=>a.d-b.d),ideas:ideas.sort((a,b)=>a.d-b.d),pool};
