@@ -53,7 +53,7 @@ const SPOT={
   fire:{s:5.5,w:.3,t:()=>'Fire station',look:s=>`Fire station${s}! Can you see a fire truck?`},
   forest:{k:'park',s:6,w:.5,t:n=>n.length<=16?n:'Big forest',look:n=>`We're driving through ${n}! Look at all the trees!`},
   flats:{k:'field',s:7,w:.6,t:n=>n||'The Flats',look:()=>"Look how flat it is! The fields go on and on. How far can you see?"},
-  valley:{k:'peak',s:6,w:.5,t:()=>'Big hill',look:()=>'Down, down, down the big hill! Can you feel it in your tummy?'}
+  valley:{k:'peak',s:5,w:.5,t:()=>'Big hill',look:()=>'Down, down, down the big hill! Can you feel it in your tummy?'}
 };
 const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
   trainup:'train',traindown:'train',station:'train',radio:'tower',donut:'treat',icecream:'treat',burger:'treat',flats:'scenery',valley:'scenery',forest:'scenery'};
@@ -468,8 +468,8 @@ function sceneryCands(ix,land,elev){
       /* A valley floor: higher ground on both sides within about 3 km. */
       const before=e.slice(Math.max(0,k-30),k).filter(v=>v!=null),after=e.slice(j+1,j+31).filter(v=>v!=null);
       const rise=Math.min(before.length?Math.max(...before)-hi:0,after.length?Math.max(...after)-hi:0);
-      const valley=rise>=20,long=len>=4000&&range>=60;
-      if(open>=.6&&built<=.25&&(valley||long)){
+      const valley=rise>=20;
+      if(open>=.6&&built<=.25&&valley){
         const d=k*100+len/2;
         out.push(mk('flats','The Flats',d,{prec:true,bonus:Math.min(1,len/5000)+(valley?Math.min(1.5,rise/40):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, ${Math.round(built*100)}% built, valley rise ${Math.round(rise)}m`}));
       }
@@ -514,7 +514,7 @@ function merge(list,fame){
 /* Pick the best few, spread out over the drive, mixing kinds. On quiet routes this
    naturally picks smaller things, because it takes the best of what's there. */
 function chooseStops(cands,total,durS,customs,adj){
-  const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(10,Math.round(mins/12)));
+  const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(12,Math.round(mins/10)));
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
   const gap=Math.max(1500,total/(N+1)*.5),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
