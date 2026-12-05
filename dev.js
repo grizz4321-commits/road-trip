@@ -17,7 +17,8 @@
     const rt=r.routes[0],c=rt.geometry.coordinates.map(q=>[q[1],q[0]]),cum=cumOf(c),ix=routeIndex(c,cum);
     log(`Route ${(ix.total/MI).toFixed(1)} mi, ${Math.round(rt.duration/60)} min, ${c.length} pts`);
     const res=await Finder.findStops(ix,rt.duration,{onUpdate:u=>log(`[${sec()}] update: ${u.stops.length} stops; ${JSON.stringify(u.status)}`)});
-    log(`[${sec()}] done. ${JSON.stringify(res.status)} acc=${JSON.stringify({tiles:res.acc.tiles&&res.acc.tiles.stat,details:res.acc.details,wiki:res.acc.wiki})}`);
+    log(`[${sec()}] done. ${JSON.stringify(res.status)} acc=${JSON.stringify({tiles:res.acc.tiles&&res.acc.tiles.stat,details:res.acc.details,wiki:res.acc.wiki,elev:res.acc.elev})}`);
+    if(res.acc.elevArr){const E=res.acc.elevArr,L=res.acc.land||[];let row='';for(let k=0;k<E.length;k+=8){row+=`${(k/16.09).toFixed(1)}:${E[k]==null?'?':Math.round(E[k])}${L[k]?L[k].kind[0]||'-':''} `;}log('ELEV every 0.5mi (m + land f/w/g/b/-): '+row);}
     log('\nPICKED:');res.stops.forEach(s=>log(`  mi ${s.m.toFixed(1).padStart(5)}  ${s.sub.padEnd(10)} ${s.n}  (${s.full})  "${s.look}"`));
     log('\nIDEAS:');res.ideas.forEach(s=>log(`  mi ${s.m.toFixed(1).padStart(5)}  ${s.sub.padEnd(10)} ${s.n}  (${s.full})`));
     log(`\nSTOPLIGHTS (${res.lights.length}): `+res.lights.map(m=>m.toFixed(1)).join(', '));

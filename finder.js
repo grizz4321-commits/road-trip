@@ -36,7 +36,7 @@ const SPOT={
   town:{s:4.5,w:.5,t:n=>n,look:n=>`Welcome to ${n}! Wave hello!`},
   village:{k:'town',s:3,w:.3,t:n=>n,look:n=>`We're going through ${n}. Wave hello!`},
   hamlet:{k:'town',s:1.5,w:.2,t:n=>n,look:n=>`This little place is called ${n}!`},
-  corner:{k:'signal',s:6.5,w:.3,t:n=>/corners?$/i.test(n)?'Crazy Corner':n,look:n=>`Here comes ${n}! Roads go every which way!`},
+  corner:{k:'signal',s:3.5,w:.3,t:n=>n,look:n=>`Here comes ${n}! Roads go every which way!`},
   plane:{s:8,w:1.2,t:()=>'Airport',look:()=>'There is an airport near here! Look up for airplanes!'},
   wind:{s:8,w:1.5,t:()=>'Windmills',look:()=>'Count the giant windmills! They make electricity from the wind.'},
   light:{s:8,w:1,t:()=>'Lighthouse',look:()=>'Look for the lighthouse! It helps boats find their way.'},
@@ -245,7 +245,7 @@ function tileCands(ix,T,fame){
   /* Roadside things: close enough to see from the car. */
   for(const p of T.poi.values()){
     let sub=null,lim=0;
-    const fun=POI_FUN[p.sub]||POI_FUN[p.cls];
+    const fun=p.sub==='viewpoint'?null:(POI_FUN[p.sub]||POI_FUN[p.cls]);
     if(fun){[sub,lim]=fun;}
     else if(p.cls==='railway'&&p.sub==='station'){sub='station';lim=250;}
     else if(p.cls==='ice_cream'){sub='icecream';lim=120;}
@@ -262,10 +262,10 @@ function tileCands(ix,T,fame){
     const n=nearest(ix,p.lat,p.lon,lim);if(n.off>lim)continue;
     out.push(mk(p.cls,p.name,n.d,{prec:true,bonus:.5-n.off/lim,lat:p.lat,lon:p.lon,r:lim,why:`${Math.round(n.off)}m from road`}));
     /* A crossroads named "… Corners" that we drive through is a landmark on a quiet road. */
-    if(/\bcorners?$/i.test(p.name)&&n.off<=250)out.push(mk('corner',p.name,n.d,{prec:true,bonus:-1,lat:p.lat,lon:p.lon,r:250,why:'named corner'}));
+    if(/\bcorners?$/i.test(p.name)&&n.off<=250)out.push(mk('corner',p.name,n.d,{prec:true,lat:p.lat,lon:p.lon,r:250,why:'named corner'}));
   }
   for(const a of T.air){const n=nearest(ix,a.ll[0],a.ll[1],1800);if(n.off<=1800)out.push(mk('plane',a.name,n.d,{prec:true,bonus:-1.5*n.off/1800,lat:a.ll[0],lon:a.ll[1],r:1800}));}
-  for(const a of T.peak){const n=nearest(ix,a.ll[0],a.ll[1],4000);if(n.off<=4000)out.push(mk('peak',a.name,n.d,{prec:true,bonus:-1.5*n.off/4000,lat:a.ll[0],lon:a.ll[1],r:4000}));}
+  for(const a of T.peak){if(a.ele<900)continue;const n=nearest(ix,a.ll[0],a.ll[1],4000);if(n.off<=4000)out.push(mk('peak',a.name,n.d,{prec:true,bonus:-1.5*n.off/4000,lat:a.ll[0],lon:a.ll[1],r:4000}));}
   for(const a of T.wname){const n=nearest(ix,a.ll[0],a.ll[1],1200);if(n.off<=1200)out.push(mk('lake',a.name,n.d,{prec:true,bonus:-n.off/1200,lat:a.ll[0],lon:a.ll[1],r:1200}));}
   return out;
 }
@@ -284,9 +284,12 @@ function boxes(ix,len,pad){
 }
 async function overpass(q,ms){
   let err;
-  for(const u of OVERPASS){
-    try{const j=await getJSON(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},ms);if(j&&Array.isArray(j.elements))return j.elements;err=new Error('overpass');}
-    catch(e){err=e;}
+  for(let round=0;round<2;round++){
+    for(const u of OVERPASS){
+      try{const j=await getJSON(u+'?data='+encodeURIComponent(q),{},ms);if(j&&Array.isArray(j.elements))return j.elements;err=new Error('overpass');}
+      catch(e){err=e;}
+    }
+    await wait(1500);
   }
   throw err;
 }
@@ -297,8 +300,8 @@ async function detailSource(ix,acc){
   async function worker(){
     while(gi<groups.length){
       const g=groups[gi++];
-      const q=`[out:json][timeout:25];(${g.map(b=>`nwr["man_made"~"^(water_tower|silo)$"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
-      try{els.push(...(await overpass(q,30000)).slice(0,4000));ok++;}catch(e){bad++;}
+      const q=`[out:json][timeout:20];(${g.map(b=>`nwr["man_made"="water_tower"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
+      try{els.push(...(await overpass(q,25000)).slice(0,4000));ok++;}catch(e){bad++;}
     }
   }
   await Promise.all([worker(),worker()]);
@@ -354,7 +357,7 @@ async function wikiCands(ix,acc){
   const out=[],fame=[];
   for(const pg of pages.values()){
     const cl=wclass(str(pg.description,200).toLowerCase());if(!cl)continue;
-    const name=str(pg.title,120).replace(/\s*\(.*\)$/,'').split(',')[0].trim().slice(0,80);if(!name)continue;
+    const name=str(pg.title,120).split(',')[0].replace(/\s*\(.*\)$/,'').trim().slice(0,80);if(!name)continue;
     const f=fameOf(pg.length);
     if(cl.fameOnly){fame.push({sub:cl.sub,name,f});continue;}
     const co=Array.isArray(pg.coordinates)&&pg.coordinates[0];if(!co||!okLL(co.lat,co.lon))continue;
@@ -402,13 +405,79 @@ async function stateLines(ix){
   return out;
 }
 
-/* ---------- scenery: long flat open farmland, named woods we drive through ---------- */
-function sceneryCands(ix,land){
-  const out=[];
+/* ---------- source 5: how high the road is (free elevation map tiles) ---------- */
+const ELEV='https://elevation-tiles-prod.s3.amazonaws.com/terrarium/';
+async function pixels(url){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),15000);
+  try{
+    const r=await fetch(url,{signal:ac.signal,credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin',redirect:'error'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const b=await r.blob();if(b.size>2e6)throw new Error('too big');
+    const bm=await createImageBitmap(b,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+    if(bm.width!==256||bm.height!==256)throw new Error('size');
+    const cv=typeof OffscreenCanvas==='function'?new OffscreenCanvas(256,256):Object.assign(document.createElement('canvas'),{width:256,height:256});
+    const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(bm,0,0);bm.close&&bm.close();
+    return cx.getImageData(0,0,256,256).data;
+  }finally{clearTimeout(tm);}
+}
+/* Height in meters every 100 m along the route (null where unknown). */
+async function elevAlong(ix,acc){
+  const z=ix.total>250000?10:11,step=100,n=Math.floor(ix.total/step),pts=[],need=new Map();
+  for(let k=0;k<=n;k++){const p=pointAt(ix.c,ix.cum,k*step),fx=MVT.lon2x(p[1],z),fy=MVT.lat2y(p[0],z),x=Math.floor(fx),y=Math.floor(fy);pts.push({fx,fy,key:x+'/'+y});if(!need.has(x+'/'+y))need.set(x+'/'+y,{x,y});}
+  if(need.size>120)throw new Error('elevation: too far');
+  const px=new Map(),list=[...need.values()];let i=0;
+  async function worker(){while(i<list.length){const t=list[i++];for(let a=0;a<2;a++){try{px.set(t.x+'/'+t.y,await pixels(`${ELEV}${z}/${t.x}/${t.y}.png`));break;}catch(e){await wait(500);}}}}
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  if(!px.size)throw new Error('elevation');
+  acc.elev={tiles:list.length,ok:px.size,z};
+  return pts.map(p=>{
+    const d=px.get(p.key);if(!d)return null;
+    const X=Math.min(255,Math.floor((p.fx%1)*256)),Y=Math.min(255,Math.floor((p.fy%1)*256)),o=(Y*256+X)*4;
+    const e=d[o]*256+d[o+1]+d[o+2]/256-32768;return e>-500&&e<9000?e:null;
+  });
+}
+
+/* ---------- scenery: wide flat valley floors, big hills, named woods ---------- */
+function sceneryCands(ix,land,elev){
+  const out=[],at=d=>{const q=pointAt(ix.c,ix.cum,d);return {lat:q[0],lon:q[1]};};
   /* Driving through a named park or forest for a while. */
   const parks=new Map();
   land.forEach(s=>{if(s.park){const p=parks.get(s.park)||{n:0,d:s.d};p.n++;parks.set(s.park,p);}});
-  for(const [name,p] of parks)if(p.n>=10&&/forest|park|preserve|reserve|woods/i.test(name)){const q=pointAt(ix.c,ix.cum,p.d);out.push(mk('forest',name,p.d,{prec:true,bonus:Math.min(1.5,p.n/40),lat:q[0],lon:q[1],r:300,why:`${(p.n/10).toFixed(1)} km inside`}));}
+  for(const [name,p] of parks)if(p.n>=10&&/forest|park|preserve|reserve|woods/i.test(name))out.push(mk('forest',name,p.d,{prec:true,bonus:Math.min(1.5,p.n/40),...at(p.d),r:300,why:`${(p.n/10).toFixed(1)} km inside`}));
+  if(!elev||!elev.length)return out;
+  /* Smooth the heights a little: the map is coarse and bridges show up as bumps. */
+  const n=elev.length,e=elev.map((v,k)=>{let s=0,c=0;for(let j=Math.max(0,k-2);j<=Math.min(n-1,k+2);j++)if(elev[j]!=null){s+=elev[j];c++;}return c?s/c:null;});
+  const known=e.filter(v=>v!=null);if(known.length<n*.8)return out;
+  const range=Math.max(...known)-Math.min(...known);
+  /* Flat stretches: the road stays within a few meters for 2 km or more, through open fields. */
+  let k=0;
+  while(k<n){
+    if(e[k]==null){k++;continue;}
+    let lo=e[k],hi=e[k],j=k;
+    while(j+1<n&&e[j+1]!=null&&Math.max(hi,e[j+1])-Math.min(lo,e[j+1])<=6){j++;lo=Math.min(lo,e[j]);hi=Math.max(hi,e[j]);}
+    const len=(j-k)*100;
+    if(len>=2000){
+      const seg=land.slice(k,j+1),open=seg.filter(s=>['farm','grass','wet',''].includes(s.kind)).length/seg.length,built=seg.filter(s=>s.kind==='built').length/seg.length;
+      /* A valley floor: higher ground on both sides within about 3 km. */
+      const before=e.slice(Math.max(0,k-30),k).filter(v=>v!=null),after=e.slice(j+1,j+31).filter(v=>v!=null);
+      const rise=Math.min(before.length?Math.max(...before)-hi:0,after.length?Math.max(...after)-hi:0);
+      const valley=rise>=20,long=len>=4000&&range>=60;
+      if(open>=.6&&built<=.25&&(valley||long)){
+        const d=k*100+Math.min(1000,len*.3);
+        out.push(mk('flats','',d,{prec:true,bonus:Math.min(1.5,len/4000)+(valley?Math.min(1,rise/60):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, valley rise ${Math.round(rise)}m`}));
+      }
+      k=j+1;
+    }else k++;
+  }
+  /* Big hills: the road drops or climbs 60 m or more within 2 km. */
+  for(let a=0;a+20<n;a+=5){
+    if(e[a]==null||e[a+20]==null)continue;
+    const drop=e[a]-e[a+20];
+    if(Math.abs(drop)>=60&&!out.some(x=>x.sub==='valley'&&Math.abs(x.d-a*100)<4000)){
+      const d=a*100+500;out.push(mk('valley','',d,{prec:true,bonus:Math.min(1.5,(Math.abs(drop)-60)/60),...at(d),r:1000,why:`${drop>0?'down':'up'} ${Math.round(Math.abs(drop))}m in 2 km`}));
+      if(drop<0){const x=out[out.length-1];x.look='Up, up, up the big hill! Can our car make it to the top?';}
+    }
+  }
   return out;
 }
 
@@ -439,19 +508,21 @@ function merge(list,fame){
    naturally picks smaller things, because it takes the best of what's there. */
 function chooseStops(cands,total,durS,customs,adj){
   const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(10,Math.round(mins/12)));
-  const gap=Math.max(1000,total/(N+1)*.45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
+  /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
+  const gap=Math.max(1500,total/(N+1)*.6),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
-  const floor=2.5,picked=[...customs],count={};
+  const floor=2.5,picked=[...customs],count={},names={};
   for(;;){
     if(picked.length-customs.length>=N)break;
     let best=null,bv=-1e9;
     for(const x of pool){
-      if(x.used||x.score<floor||picked.some(p=>Math.abs(p.d-x.d)<gap))continue;
-      const v=x.score-1.6*(count[grp(x)]||0);
-      if(v>bv){bv=v;best=x;}
+      if(x.used||x.score<floor)continue;
+      let v=x.score-1.6*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
+      for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=3*(1-dd/gap);}
+      if(ok&&v>bv){bv=v;best=x;}
     }
     if(!best)break;
-    best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;
+    best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;if(best.full)names[norm(best.full)]=(names[norm(best.full)]||0)+1;
   }
   const ideas=pool.filter(x=>!x.used&&x.score>=1.5).sort((a,b)=>b.score-a.score).slice(0,15);
   return {picked:picked.sort((a,b)=>a.d-b.d),ideas:ideas.sort((a,b)=>a.d-b.d),pool};
@@ -462,23 +533,25 @@ const asStop=x=>({n:str(x.n,40)||str(x.full,40)||'Stop',full:str(x.full,80),k:x.
    opts: customs (parent's saved spots on this route), adj (per-kind likes), nick(x) → saved nickname. */
 async function findStops(ix,durS,opts={}){
   const customs=opts.customs||[],adj=opts.adj||{},onUpdate=opts.onUpdate||(()=>{}),acc={};
-  const st={tiles:'…',details:'…',wiki:'…',states:'…'};
-  let tileList=[],detail={out:[],lights:[]},wiki={out:[],fame:[]},states=[],fame=new Map(),land=[];
+  const st={tiles:'…',details:'…',wiki:'…',states:'…',elev:'…'};
+  let tileList=[],detail={out:[],lights:[]},wiki={out:[],fame:[]},states=[],fame=new Map(),land=[],elev=null;
   const run=()=>{
-    const list=[...tileList,...sceneryCands(ix,land),...detail.out,...wiki.out,...states].map(x=>({...x}));
+    const list=[...tileList,...sceneryCands(ix,land,elev),...detail.out,...wiki.out,...states].map(x=>({...x}));
     /* Stoplights at a named crossroads make it a "corner". */
     for(const l of detail.lights){
       const town=list.find(x=>(x.sub==='hamlet'||/\bcorners?$/i.test(x.full))&&Math.abs(x.d-l.d)<300&&nearest(ix,x.lat,x.lon,400).off<=300);
       if(town&&!list.some(x=>x.sub==='corner'&&Math.abs(x.d-l.d)<400))list.push(mk('corner',town.full,l.d,{prec:true,lat:l.lat,lon:l.lon,r:200,why:'stoplight at '+town.full}));
-      const cn=list.find(x=>x.sub==='corner'&&Math.abs(x.d-l.d)<400);if(cn&&!cn.lit){cn.lit=true;cn.s+=1.5;cn.d=l.d;cn.look=`Here comes ${cn.full}! Watch the traffic light. Is it red or green?`;}
+      const cn=list.find(x=>x.sub==='corner'&&Math.abs(x.d-l.d)<400);if(cn&&!cn.lit){cn.lit=true;cn.s+=3;cn.d=l.d;cn.why+=', stoplight';cn.look=`Here comes ${cn.full}! Watch the traffic light. Is it red or green?`;}
     }
+    /* The first crossroads with a stoplight gets the fun name. */
+    {const lit=list.filter(x=>x.sub==='corner'&&x.lit).sort((a,b)=>a.d-b.d)[0];if(lit)lit.n='Crazy Corner';}
     list.forEach(x=>{if(opts.nick){const n=opts.nick(x);if(n){x.n=n.t;x.boost=2;if(n.look)x.look=n.look;}}});
     const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix.total,durS,customs,adj);
     return {stops:picked.map(asStop),ideas:ideas.map(asStop),lights:detail.lights.map(l=>l.d/MI),status:{...st},pool,acc};
   };
   const push=()=>{try{onUpdate(run());}catch(e){}};
   const T=tileSource(ix,acc).then(async t=>{
-    land=landAlong(ix,t);
+    land=landAlong(ix,t);acc.land=land;
     const names=[...new Set(t.ww.filter(x=>x.name).map(x=>x.name))];
     try{fame=await waterFame(names);}catch(e){}
     tileList=tileCands(ix,t,fame);st.tiles='ok';push();
@@ -486,7 +559,8 @@ async function findStops(ix,durS,opts={}){
   const D=detailSource(ix,acc).then(r=>{detail=r;st.details='ok';push();}).catch(()=>{st.details='failed';});
   const W=wikiCands(ix,acc).then(r=>{wiki=r;st.wiki='ok';push();}).catch(()=>{st.wiki='failed';});
   const S=stateLines(ix).then(r=>{states=r;st.states='ok';push();}).catch(()=>{st.states='failed';});
-  await Promise.all([T,D,W,S]);
+  const E=elevAlong(ix,acc).then(r=>{elev=r;acc.elevArr=r;st.elev='ok';if(land.length)push();}).catch(()=>{st.elev='failed';});
+  await Promise.all([T,D,W,S,E]);
   const res=run();
   res.failed=st.tiles==='failed'&&st.details==='failed'&&st.wiki==='failed';
   res.partial=!res.failed&&(st.tiles==='failed'||st.details==='failed');
