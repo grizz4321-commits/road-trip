@@ -45,7 +45,8 @@ function cleanTrip(t){
     if(!pts.length)continue;
     dets.push({from:d.from,to:d.to==null?null:fin(d.to,0,total)?d.to:d.from,pts,amax:fin(d.amax,0,total)?d.amax:d.from,
       pits:(Array.isArray(d.pits)?d.pits:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<pts.length).slice(0,20),
-      ll:Array.isArray(d.ll)&&okLL(d.ll[0],d.ll[1])?[d.ll[0],d.ll[1]]:null,onHits:0});
+      ll:Array.isArray(d.ll)&&okLL(d.ll[0],d.ll[1])?[d.ll[0],d.ll[1]]:null,onHits:0,
+      turn:Number.isInteger(d.turn)&&d.turn>=0&&d.turn<pts.length?d.turn:null,omax:fin(d.omax,0,2000)?d.omax:0});
   }
   dets.forEach((d,i)=>{if(i<dets.length-1&&d.to==null)d.to=d.amax;});
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
@@ -688,7 +689,15 @@ function trackDetour(det,a,o,pt,now){
   if(Math.abs(o)>=EDGE){const da=Math.abs(a-prev[0]);ad=Math.min(det.amax+.05*TOT,Math.max(prev[2],a)+Math.max(0,moved/MI-da)*.15);}
   else ad=Math.abs(prev[2]-prev[0])>.01?prev[2]+(a-prev[2])*.25:a;
   det.pts.push([a,o,Math.max(0,Math.min(TOT,ad)),dd]);det.ll=pt;
-  if(det.pts.length>3000)det.pts.splice(1,1);
+  if(det.pts.length>3000){det.pts.splice(1,1);if(det.turn!=null)det.turn=Math.max(0,det.turn-1);det.pits=det.pits.map(i=>Math.max(0,i-1));}
+  /* Turned back? Once the distance from the road has clearly kept shrinking, the side road uses the
+     whole width: it runs out to the edge, then comes back in proportion to the farthest we got. */
+  if(det.turn==null){
+    det.omax=Math.max(det.omax||0,Math.abs(o));
+    const P=det.pts,n=P.length;let j=n-1;while(j>0&&dd-P[j][3]<.5)j--;
+    const o0=Math.abs(P[j][1]),o1=Math.abs(o),steady=n>=3&&Math.abs(P[n-2][1])>=o1&&Math.abs(P[n-3][1])>=Math.abs(P[n-2][1]);
+    if(steady&&dd-P[j][3]>=.3&&o0-o1>=.15&&o1<=det.omax-Math.max(.15,det.omax*.1))det.turn=n-1;
+  }
   trip.stops.forEach(s=>{if(!s.seen&&Math.abs(o)<=1&&((prev[0]<s.m&&a>=s.m)||(prev[0]>s.m&&a<=s.m)))s.seen=true;});
   if(Math.abs(o)<=1)target=Math.max(target,Math.min(a,TOT-.012));
   det.amax=Math.max(det.amax,a);
@@ -717,8 +726,8 @@ function pathAt(P,fr){
 function mkPath(pts){const cum=[0];for(let i=1;i<pts.length;i++)cum[i]=cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);return {pts,cum,L:cum[cum.length-1]||1};}
 /* A detour sample (along, signed offset, drawn-along, driven) on screen. Left of travel is screen left
    when the road climbs the screen, and up when it runs across. */
-function sideXY(q){
-  const P=pathAt(G.main,q[2]/TOT),dir=q[1]>=0?-1:1,f=Math.min(1,Math.abs(q[1])/EDGE),M=G.M;
+function sideXY(q,f){
+  const P=pathAt(G.main,q[2]/TOT),dir=q[1]>=0?-1:1,M=G.M;
   const wig=f>.9?5*Math.sin(q[3]*Math.PI*2/.6)*(f-.9)/.1:0;
   if(G.tall){const room=dir>0?G.W-M-P.x:P.x-M;return [P.x+dir*Math.max(0,room)*f+wig,P.y];}
   const room=dir>0?G.H-M-P.y:P.y-M;return [P.x,P.y+dir*Math.max(0,room)*f+wig];
@@ -737,7 +746,13 @@ function drawSides(){
   const g=$('sides');if(!g||!G)return;
   let h='';const rw=G.rw*.85;
   trip.dets.forEach(det=>{
-    const xy=det.pts.map(sideXY);G.lastSide=xy;
+    const xy=[],at=[];
+    det.pts.forEach((q,i)=>{
+      const back=det.turn!=null&&i>det.turn,scale=back?Math.max(det.omax||0,.05):EDGE;
+      at.push(xy.length);xy.push(sideXY(q,Math.min(1,Math.abs(q[1])/scale)));
+      if(i===det.turn)xy.push(sideXY(q,1));
+    });
+    G.lastSide=xy;
     if(xy.length<2)return;
     const d='M'+xy.map(q=>f1(q[0])+' '+f1(q[1])).join('L');
     h+=`<path class="re" d="${d}" stroke-width="${f1(rw+6)}"/><path class="rd side" d="${d}" stroke-width="${f1(rw)}"/><path class="tr" d="${d}" stroke-width="${f1(rw*.42)}"/>`;
@@ -745,8 +760,8 @@ function drawSides(){
       const pr=predictRejoin(det);
       if(pr!=null){const A=xy[xy.length-1],B=pathAt(G.main,pr/TOT);h+=`<path class="guess" d="M${f1(A[0])} ${f1(A[1])}Q${f1(G.tall?A[0]:(A[0]+B.x)/2)} ${f1(G.tall?(A[1]+B.y)/2:A[1])} ${f1(B.x)} ${f1(B.y)}"/>`;}
     }
-    det.pits.forEach(i=>{const q=xy[Math.min(i,xy.length-1)],r=G.r*.8,k=(r/24*.92).toFixed(3);
-      h+=`<g transform="translate(${f1(q[0])},${f1(q[1]-r-8)})"><circle class="ring" r="${f1(r+4)}"/><circle class="face" r="${f1(r)}"/><use href="#i-gas" transform="scale(${k})"/></g>`;});
+    det.pits.forEach(i=>{const p=det.pts[Math.min(i,det.pts.length-1)],q=det.turn!=null?sideXY(p,Math.min(1,Math.abs(p[1])/Math.max(det.omax||0,.05))):xy[Math.min(at[i]??xy.length-1,xy.length-1)],r=G.r*.8,k=(r/24*.92).toFixed(3);
+      h+=`<g transform="translate(${f1(Math.max(r+6,Math.min(G.W-r-6,q[0])))},${f1(Math.max(r+6,q[1]-r-8))})"><circle class="ring" r="${f1(r+4)}"/><circle class="face" r="${f1(r)}"/><use href="#i-gas" transform="scale(${k})"/></g>`;});
   });
   g.innerHTML=h; /* numbers only */
 }
