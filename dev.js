@@ -29,9 +29,7 @@
       log('\nWATERWAY CROSSINGS (raw):');T.ww.sort((x,y)=>x.d-y.d).forEach(x=>log(`  mi ${(x.d/MI).toFixed(2)} ${x.cls} ${x.name}${x.culvert?' (culvert)':''}`));
       log('\nWATER AREA EDGES: '+T.wp.sort((x,y)=>x.d-y.d).map(x=>(x.d/MI).toFixed(2)+x.cls[0]).join(' '));
       log('BRIDGES: '+T.br.sort((x,y)=>x.d0-y.d0).map(x=>(x.d0/MI).toFixed(2)+'+'+Math.round(x.d1-x.d0)+'m').join(' '));
-      log('PLACES: '+[...T.place.values()].map(p=>`${p.name}(${p.cls},${p.src},${Math.round(nearest(ix,p.lat,p.lon,8000).off)}m)`).join(', '));
-      const pois=[...T.poi.values()].map(p=>({...p,n:nearest(ix,p.lat,p.lon,300)})).filter(p=>p.n.off<=150).sort((x,y)=>x.n.d-y.n.d);
-      log(`\nPOIS within 150m (${pois.length}):`);pois.forEach(p=>log(`  mi ${(p.n.d/MI).toFixed(1)} ${Math.round(p.n.off)}m ${p.cls}/${p.sub} ${p.name}`));
+      log('PLACES within 1km: '+[...T.place.values()].map(p=>({p,n:nearest(ix,p.lat,p.lon,1200)})).filter(x=>x.n.off<=1000).sort((x,y)=>x.n.d-y.n.d).map(({p,n})=>`${(n.d/MI).toFixed(1)} ${p.name}(${p.cls},${Math.round(n.off)}m)`).join(', '));
     }
   }catch(e){log('ERROR '+(e&&e.stack||e));}
 })();
