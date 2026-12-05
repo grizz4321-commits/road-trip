@@ -307,13 +307,15 @@ function boxes(ix,len,pad){
   if(b)out.push(b);
   return out.map(b=>{const dl=pad/110540,dn=pad/(111320*Math.cos(b[0]*Math.PI/180));return [b[0]-dl,b[1]-dn,b[2]+dl,b[3]+dn].map(v=>v.toFixed(5)).join(',');});
 }
-async function overpass(q,ms){
-  let err;
+async function overpass(q,ms,until){
+  let err=new Error('overpass');
   for(let round=0;round<3;round++){
     for(const u of OVERPASS){
+      if(Date.now()>until)throw err;
       try{const j=await getJSON(u+'?data='+encodeURIComponent(q),{},ms);if(j&&Array.isArray(j.elements))return j.elements;err=new Error('overpass');}
       catch(e){err=e;}
     }
+    if(Date.now()+1500+round*2500>until)break;
     await wait(1500+round*2500);
   }
   throw err;
@@ -321,12 +323,13 @@ async function overpass(q,ms){
 async function detailSource(ix,acc){
   const B=boxes(ix,6000,700),groups=[];
   for(let i=0;i<B.length;i+=5)groups.push(B.slice(i,i+5));
-  const els=[];let ok=0,bad=0,gi=0;
+  /* Never hold the trip up for long: these are extras. */
+  const els=[],until=Date.now()+40000;let ok=0,bad=0,gi=0;
   async function worker(){
     while(gi<groups.length){
       const g=groups[gi++];
       const q=`[out:json][timeout:20];(${g.map(b=>`nwr["man_made"="water_tower"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
-      try{els.push(...(await overpass(q,12000)).slice(0,4000));ok++;}catch(e){bad++;}
+      try{els.push(...(await overpass(q,Math.max(3000,Math.min(12000,until-Date.now())),until)).slice(0,4000));ok++;}catch(e){bad++;}
     }
   }
   await Promise.all([worker(),worker()]);

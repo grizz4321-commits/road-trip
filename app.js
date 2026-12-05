@@ -9,13 +9,9 @@ if(window.top!==window.self){
 }else{
 const $=id=>document.getElementById(id);
 const f1=n=>n.toFixed(1);
-const MI=1609.344;
 const rng=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/2147483647;};
-const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star','gas']);
+const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star','gas','signal','donut','ice','fire','field']);
 const DRIVERS=['pup','kitty','dino'];
-const fin=(v,lo,hi)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi;
-const str=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):'';
-const okLL=(lat,lon)=>fin(lat,-90,90)&&fin(lon,-180,180);
 const MAXPTS=20000;
 /* Everything read back from storage or from the internet is checked here before use. */
 function cleanPlace(p){
@@ -29,7 +25,8 @@ const thin=c=>thinTo(c,MAXPTS);
 function cleanStops(list,max){
   return (Array.isArray(list)?list:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,max)).slice(0,20)
     .map(x=>({n:str(x.n,40)||'Stop',full:str(x.full,80),k:x.k,m:x.m,look:str(x.look,160)||'Look out your window!',w:fin(x.w,.05,3)?x.w:.5,c:x.c===true,
-      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true,seen:x.seen===true})).sort((a,b)=>a.m-b.m);
+      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true,seen:x.seen===true,
+      sub:typeof x.sub==='string'&&/^[a-z]{2,12}$/.test(x.sub)?x.sub:undefined})).sort((a,b)=>a.m-b.m);
 }
 function cleanTrip(t){
   if(!t||typeof t!=='object'||!Array.isArray(t.c)||t.c.length<2||t.c.length>MAXPTS+1)return null;
@@ -37,6 +34,8 @@ function cleanTrip(t){
   for(const q of t.c){if(!Array.isArray(q)||!okLL(q[0],q[1]))return null;c.push([q[0],q[1]]);}
   if(!Array.isArray(t.dest)||!okLL(t.dest[0],t.dest[1])||!fin(t.total,.01,20000))return null;
   const total=t.total,stops=cleanStops(t.stops,total);
+  /* Stoplights along the planned road, in miles, for the counting game. */
+  const lights=(Array.isArray(t.lights)?t.lights:[]).filter(v=>fin(v,0,total)).slice(0,300).sort((a,b)=>a-b);
   /* Detours: the trail actually driven away from the planned road, as [along, signed offset, drawn along, driven] in miles. */
   const dets=[];
   for(const d of (Array.isArray(t.dets)?t.dets:[]).slice(-8)){
@@ -50,13 +49,32 @@ function cleanTrip(t){
   }
   dets.forEach((d,i)=>{if(i<dets.length-1&&d.to==null)d.to=d.amax;});
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
-    dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,dets,mi:fin(t.mi,0,40000)?t.mi:0,
+    dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,dets,lights,ls:Number.isInteger(t.ls)&&t.ls>=0&&t.ls<=lights.length?t.ls:0,mi:fin(t.mi,0,40000)?t.mi:0,
     mps:fin(t.mps,.5,80)?t.mps:Math.max(.5,Math.min(80,total*MI/(fin(t.dur,1,1e7)?t.dur:total*65))),
     mode:t.mode==='fake'||t.mode==='gps'?t.mode:null,
     half:t.half===true,almost:t.almost===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'pup'};
 }
 const loadRecent=()=>(Array.isArray(store.get('awty-recent',[]))?store.get('awty-recent',[]):[]).map(cleanPlace).filter(Boolean).slice(0,6);
 const loadTrip=()=>cleanTrip(store.get('awty-trip',null));
+/* What this family likes: kinds of stops they keep or drop, and nicknames they gave found stops. */
+function loadLikes(){
+  const o=store.get('awty-likes',{}),adj={};
+  if(o&&typeof o==='object'&&o.adj&&typeof o.adj==='object')for(const [k,v] of Object.entries(o.adj))if(/^[a-z]{2,12}$/.test(k)&&fin(v,-3,3))adj[k]=v;
+  const nick=(o&&Array.isArray(o.nick)?o.nick:[]).filter(x=>x&&okLL(x.lat,x.lon)&&typeof x.s==='string'&&/^[a-z]{2,12}$/.test(x.s))
+    .map(x=>({s:x.s,lat:x.lat,lon:x.lon,t:str(x.t,24),look:str(x.look,100)})).filter(x=>x.t).slice(0,60);
+  return {adj,nick};
+}
+const grpOf=sub=>(Finder.GROUP&&Finder.GROUP[sub])||sub;
+function like(sub,delta){
+  if(!sub||sub==='custom')return;
+  const L=loadLikes(),g=grpOf(sub);L.adj[g]=Math.max(-3,Math.min(3,(L.adj[g]||0)+delta));store.set('awty-likes',L);
+}
+function rememberNick(s,t,look){
+  if(!s.sub||!okLL(s.lat,s.lon))return;
+  const L=loadLikes();L.nick=L.nick.filter(n=>!(grpOf(n.s)===grpOf(s.sub)&&hav([n.lat,n.lon],[s.lat,s.lon])<300));
+  L.nick.unshift({s:s.sub,lat:s.lat,lon:s.lon,t,look});L.nick=L.nick.slice(0,60);store.set('awty-likes',L);
+}
+const nickFinder=L=>x=>{if(!okLL(x.lat,x.lon))return null;const n=L.nick.find(n=>grpOf(n.s)===grpOf(x.sub)&&hav([n.lat,n.lon],[x.lat,x.lon])<300);return n?{t:n.t,look:n.look}:null;};
 /* "My spots": places a parent added by hand, remembered for future trips that pass them. */
 const cleanSpot=x=>{if(!x||typeof x!=='object'||!okLL(x.lat,x.lon)||!KINDS.has(x.k))return null;const t=str(x.t,24);return t?{t,look:str(x.look,100)||`Look for ${t}!`,k:x.k,lat:x.lat,lon:x.lon}:null;};
 const loadSpots=()=>{const a=store.get('awty-spots',[]);return (Array.isArray(a)?a:[]).map(cleanSpot).filter(Boolean).slice(0,40);};
@@ -67,30 +85,6 @@ function saveSpot(sp,old){
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v,(key,val)=>key==='cum'?undefined:val));}catch(e){}}};
 
 /* ---------- geography helpers ---------- */
-function hav(a,b){const R=6371008,t=Math.PI/180,dl=(b[0]-a[0])*t,dn=(b[1]-a[1])*t;const h=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)));}
-function cumOf(c){const out=[0];for(let i=1;i<c.length;i++)out[i]=out[i-1]+hav(c[i-1],c[i]);return out;}
-function project(c,cum,lat,lon,i0,i1){
-  const kx=111320*Math.cos(lat*Math.PI/180),ky=110540;
-  let best={off:Infinity,d:0,i:0};
-  i0=Math.max(0,i0|0);i1=Math.min(c.length-1,i1|0);
-  for(let i=i0;i<i1;i++){
-    const ax=(c[i][1]-lon)*kx,ay=(c[i][0]-lat)*ky,bx=(c[i+1][1]-lon)*kx,by=(c[i+1][0]-lat)*ky;
-    const vx=bx-ax,vy=by-ay,L2=vx*vx+vy*vy;
-    let u=L2?-(ax*vx+ay*vy)/L2:0;u=Math.max(0,Math.min(1,u));
-    const px=ax+vx*u,py=ay+vy*u,off=Math.hypot(px,py);
-    if(off<best.off)best={off,d:cum[i]+(cum[i+1]-cum[i])*u,i};
-  }
-  return best;
-}
-async function getJSON(url,opt={},ms=25000){
-  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);
-  try{
-    const r=await fetch(url,{...opt,signal:ac.signal,credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin',redirect:'error'});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    return await r.json();
-  }
-  finally{clearTimeout(tm);}
-}
 function here(timeout=15000){
   return new Promise((res,rej)=>{
     if(!navigator.geolocation)return rej(new Error('This phone does not share location with the browser.'));
@@ -140,7 +134,7 @@ function syncPlan(){
 function renderRecent(){
   const rec=loadRecent(),box=$('recent');box.replaceChildren();
   rec.forEach(p=>{const b=el('button','chip',p.nick);b.type='button';b.addEventListener('click',()=>{$('destRes').replaceChildren();pickDest(p);});box.appendChild(b);});
-  $('clearData').hidden=!rec.length&&!store.get('awty-trip',null)&&!loadSpots().length;
+  $('clearData').hidden=!rec.length&&!store.get('awty-trip',null)&&!loadSpots().length&&!store.get('awty-likes',null);
 }
 $('destForm').addEventListener('submit',async e=>{
   e.preventDefault();const q=$('destQ').value.trim();if(!q)return;
@@ -158,295 +152,6 @@ document.querySelectorAll('.trv').forEach(b=>{
   b.addEventListener('click',()=>{trav=b.dataset.t;store.set('awty-driver',trav);document.querySelectorAll('.trv').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));});
 });
 
-/* ---------- finding things to spot ----------
-   Goal: pick what a parent would point out. Things you drive through, over or right past,
-   big and famous sights first, a mix of kinds, spread out by drive time, with kid-friendly names. */
-const OVERPASS='https://overpass-api.de/api/interpreter';
-function sampleLine(c,cum,n){
-  const out=[],L=cum[cum.length-1];let j=0;
-  for(let k=0;k<=n;k++){const d=L*k/n;while(j<cum.length-2&&cum[j+1]<d)j++;out.push(c[j]);}
-  return out;
-}
-function pointAt(c,cum,d){
-  let lo=0,hi=cum.length-1;
-  while(hi-lo>1){const m=(lo+hi)>>1;if(cum[m]<d)lo=m;else hi=m;}
-  const u=Math.max(0,Math.min(1,(d-cum[lo])/((cum[hi]-cum[lo])||1)));
-  return [c[lo][0]+(c[hi][0]-c[lo][0])*u,c[lo][1]+(c[hi][1]-c[lo][1])*u];
-}
-/* Grid index over the full route so distances and crossings are measured exactly and quickly. */
-const CELL=.005;
-function routeIndex(c,cum){
-  const grid=new Map();
-  for(let i=0;i<c.length-1;i++){
-    const a0=Math.floor(Math.min(c[i][0],c[i+1][0])/CELL),a1=Math.floor(Math.max(c[i][0],c[i+1][0])/CELL);
-    const b0=Math.floor(Math.min(c[i][1],c[i+1][1])/CELL),b1=Math.floor(Math.max(c[i][1],c[i+1][1])/CELL);
-    if((a1-a0+1)*(b1-b0+1)>2500)continue;
-    for(let a=a0;a<=a1;a++)for(let b=b0;b<=b1;b++){const k=a+','+b;let l=grid.get(k);if(!l)grid.set(k,l=[]);l.push(i);}
-  }
-  return {c,cum,grid,total:cum[cum.length-1]};
-}
-function cellsAround(ix,lat,lon,m,fn){
-  const ky=110540,kx=111320*Math.cos(lat*Math.PI/180),ra=Math.ceil(m/ky/CELL)+1,rb=Math.ceil(m/kx/CELL)+1;
-  const a0=Math.floor(lat/CELL),b0=Math.floor(lon/CELL),seen=new Set();
-  for(let a=a0-ra;a<=a0+ra;a++)for(let b=b0-rb;b<=b0+rb;b++){
-    const l=ix.grid.get(a+','+b);if(!l)continue;
-    for(const i of l){if(!seen.has(i)){seen.add(i);fn(i);}}
-  }
-}
-function nearest(ix,lat,lon,maxM){
-  const {c,cum}=ix,kx=111320*Math.cos(lat*Math.PI/180),ky=110540;
-  let best={off:Infinity,d:0};
-  cellsAround(ix,lat,lon,maxM,i=>{
-    const ax=(c[i][1]-lon)*kx,ay=(c[i][0]-lat)*ky,bx=(c[i+1][1]-lon)*kx,by=(c[i+1][0]-lat)*ky;
-    const vx=bx-ax,vy=by-ay,L2=vx*vx+vy*vy;
-    let u=L2?-(ax*vx+ay*vy)/L2:0;u=Math.max(0,Math.min(1,u));
-    const off=Math.hypot(ax+vx*u,ay+vy*u);
-    if(off<best.off)best={off,d:cum[i]+(cum[i+1]-cum[i])*u};
-  });
-  return best;
-}
-function segX(px,py,qx,qy,ax,ay,bx,by){
-  const rx=qx-px,ry=qy-py,sx=bx-ax,sy=by-ay,den=rx*sy-ry*sx;if(Math.abs(den)<1e-9)return null;
-  const t=((ax-px)*sy-(ay-py)*sx)/den,u=((ax-px)*ry-(ay-py)*rx)/den;
-  return t>=0&&t<=1&&u>=0&&u<=1?u:null;
-}
-/* Where (meters along the route) does the route cross this line, if at all? */
-function crossAt(ix,g){
-  const {c,cum}=ix;let best=null;
-  for(let j=0;j<g.length-1;j++){
-    const p=g[j],q=g[j+1],kx=111320*Math.cos(p[0]*Math.PI/180),ky=110540;
-    const X=v=>[(v[1]-p[1])*kx,(v[0]-p[0])*ky],[qx,qy]=X(q),len=Math.hypot(qx,qy);
-    if(len>20000)continue;
-    cellsAround(ix,(p[0]+q[0])/2,(p[1]+q[1])/2,len/2+50,i=>{
-      const [ax,ay]=X(c[i]),[bx,by]=X(c[i+1]),u=segX(0,0,qx,qy,ax,ay,bx,by);
-      if(u!=null){const d=cum[i]+(cum[i+1]-cum[i])*u;if(best==null||d<best)best=d;}
-    });
-  }
-  return best;
-}
-/* Is this way part of the road we drive on? Returns where it starts and how long we're on it. */
-function onRoute(ix,g,tol){
-  let hit=0,d0=Infinity,d1=-Infinity;
-  for(const p of g){const n=nearest(ix,p[0],p[1],tol+60);if(n.off<=tol){hit++;d0=Math.min(d0,n.d);d1=Math.max(d1,n.d);}}
-  return g.length>=2&&hit/g.length>=.75?{d:d0,len:d1-d0}:null;
-}
-
-/* What kids see and hear for each kind of stop. s = how exciting it is, w = miles of warning before it. */
-const SPOT={
-  sign:{s:10,w:.3,t:()=>'',look:n=>`We're crossing into ${n}! Welcome to ${n}!`},
-  tunnel:{s:9.5,w:.35,t:()=>'Tunnel!',look:()=>'Here comes a tunnel! Get ready for it to get dark!'},
-  long:{k:'bridge',s:9,w:.4,t:()=>'Long bridge',look:()=>'This is a really long bridge! What can you see down below?'},
-  river:{k:'bridge',s:8,w:.4,t:()=>'River bridge',look:n=>n?`We're crossing the ${n}! Look down at the water!`:"We're crossing a river! Look down at the water!"},
-  park:{k:'fun',s:9,w:.8,t:()=>'Amusement park',look:n=>`Look for roller coasters! That's ${n}.`},
-  zoo:{k:'fun',s:8.5,w:.8,t:()=>'Zoo',look:n=>`We're passing ${n}! What animals live there?`},
-  aqua:{k:'fun',s:7.5,w:.6,t:()=>'Aquarium',look:n=>`${n} is full of fish and maybe sharks!`},
-  city:{s:8,w:1.5,t:n=>n,look:n=>`Here comes ${n}! It's a big city. Look at all the tall buildings!`},
-  town:{s:4.5,w:.5,t:n=>n,look:n=>`Welcome to ${n}! Wave hello!`},
-  village:{k:'town',s:3,w:.3,t:n=>n,look:n=>`We're going through ${n}. Wave hello!`},
-  plane:{s:8,w:1.2,t:()=>'Airport',look:()=>'There is an airport near here! Look up for airplanes!'},
-  wind:{s:8,w:1.5,t:()=>'Windmills',look:()=>'Count the giant windmills! They make electricity from the wind.'},
-  light:{s:8,w:1,t:()=>'Lighthouse',look:()=>'Look for the lighthouse! It helps boats find their way.'},
-  stadium:{s:7.5,w:.8,t:()=>'Big stadium',look:n=>n?`Look for the giant stadium! It's called ${n}.`:'Look for the giant stadium!'},
-  train:{s:7,w:.3,t:()=>'Train tracks',look:()=>"We're crossing train tracks! Can you spot a train?"},
-  castle:{s:7,w:.5,t:()=>'Castle',look:n=>`Can you spot the castle? It's ${n}!`},
-  monument:{k:'castle',s:5,w:.4,t:()=>'Monument',look:n=>`Look for ${n}!`},
-  lake:{s:6.5,w:.5,t:n=>n.length<=14?n:'Lake',look:n=>n?`Look for ${n}! Do you see any boats?`:'Look at the lake! Do you see any boats?'},
-  tower:{s:6,w:.5,t:()=>'Water tower',look:()=>'Find the tall water tower! It holds water for the whole town.'},
-  peak:{s:6,w:2,t:()=>'Mountain',look:n=>`See that mountain? It's called ${n}!`}
-};
-const GROUP={village:'town',city:'town',long:'bridge',river:'bridge',park:'fun',zoo:'fun',aqua:'fun',monument:'castle'};
-function mk(sub,name,d,o={}){
-  const S=SPOT[sub];name=str(name,80);
-  return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look:S.look(name),w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0,lat:o.lat,lon:o.lon,r:o.r};
-}
-const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-
-function popRadius(t,kind){
-  const pop=+(t.population||0);
-  if(pop>0)return Math.min(6000,450+9*Math.sqrt(pop));
-  return kind==='city'?3000:kind==='town'?1000:450;
-}
-async function osmCands(ix){
-  const {c,cum,total}=ix;
-  const line=sampleLine(c,cum,Math.min(300,Math.max(10,Math.round(total/1000)))).map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
-  const q=`[out:json][timeout:25];
-(
-node["place"~"^(city|town|village)$"](around:6000,${line});
-nwr["tourism"~"^(theme_park|zoo|aquarium)$"]["name"](around:1500,${line});
-nwr["aeroway"="aerodrome"]["name"]["aerodrome:type"!~"private"](around:2500,${line});
-nwr["historic"~"^(castle|monument)$"]["name"](around:800,${line});
-nwr["man_made"="lighthouse"](around:2500,${line});
-nwr["leisure"="stadium"]["name"](around:1000,${line});
-node["generator:source"="wind"](around:2500,${line});
-node["natural"="peak"]["name"]["wikipedia"](around:5000,${line});
-nwr["man_made"="water_tower"](around:700,${line});
-);
-out center tags;
-(
-way["waterway"="river"](around:500,${line});
-way["railway"="rail"]["usage"~"^(main|branch)$"](around:500,${line});
-way["highway"~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link)$"]["tunnel"="yes"](around:500,${line});
-way["highway"~"^(motorway|trunk|primary|secondary)$"]["bridge"~"^(yes|viaduct)$"](around:500,${line});
-way["natural"="water"]["water"~"^(lake|reservoir)$"]["name"](around:700,${line});
-);
-out geom tags;`;
-  const data=await getJSON(OVERPASS,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},30000);
-  const out=[];
-  for(const el of (data&&Array.isArray(data.elements)?data.elements:[]).slice(0,8000)){
-    const t=el&&el.tags||{},name=str(t['name:en'],80)||str(t.name,80),famous=t.wikipedia||t.wikidata?1:0;
-    if(el.type==='way'&&Array.isArray(el.geometry)){
-      const g=el.geometry.filter(p=>p&&okLL(p.lat,p.lon)).map(p=>[p.lat,p.lon]);if(g.length<2)continue;
-      const at=d=>{const q=pointAt(ix.c,ix.cum,d);return {lat:q[0],lon:q[1]};};
-      if(t.waterway==='river'){const d=crossAt(ix,g);if(d!=null)out.push(mk('river',name,d,{prec:true,bonus:famous,...at(d),r:150}));}
-      else if(t.railway==='rail'){if(t.tunnel||t.bridge)continue;const d=crossAt(ix,g);if(d!=null)out.push(mk('train','',d,{prec:true,...at(d),r:150}));}
-      else if(t.tunnel==='yes'){const r=onRoute(ix,g,40);if(r&&r.len>=80)out.push(mk('tunnel',str(t['tunnel:name'],80)||'',r.d,{prec:true,bonus:Math.min(1,r.len/2000)+famous,...at(r.d),r:100}));}
-      else if(t.bridge){const r=onRoute(ix,g,40);if(r&&r.len>=400)out.push(mk('long',str(t['bridge:name'],80)||'',r.d,{prec:true,bonus:Math.min(1.5,r.len/3000)+famous,...at(r.d),r:100}));}
-      else if(t.natural==='water'&&name){
-        let best={off:Infinity,d:0},bp=g[0];
-        for(let i=0;i<g.length;i+=Math.max(1,Math.floor(g.length/400))){const n=nearest(ix,g[i][0],g[i][1],300);if(n.off<best.off){best=n;bp=g[i];}}
-        if(best.off<=150)out.push(mk('lake',name,best.d,{prec:true,bonus:famous,lat:bp[0],lon:bp[1],r:200}));
-      }
-      continue;
-    }
-    const lat=el.lat??(el.center&&el.center.lat),lon=el.lon??(el.center&&el.center.lon);if(!okLL(lat,lon))continue;
-    let sub=null,lim=0;
-    if(t.place==='city'||t.place==='town'||t.place==='village'){
-      if(!name)continue;sub=t.place;lim=popRadius(t,t.place);
-      const pop=+(t.population||0),pb=pop>0?Math.max(0,Math.min(2.5,Math.log10(pop)-3)):0;
-      const n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
-      out.push(mk(sub,name,n.d,{prec:true,bonus:pb+famous-n.off/lim,lat,lon,r:lim}));continue;
-    }
-    if(t.tourism==='theme_park'){sub='park';lim=1000;}
-    else if(t.tourism==='zoo'){sub='zoo';lim=800;}
-    else if(t.tourism==='aquarium'){sub='aqua';lim=600;}
-    else if(t.aeroway==='aerodrome'){sub='plane';lim=1800;}
-    else if(t.historic==='castle'){sub='castle';lim=500;}
-    else if(t.historic==='monument'){sub='monument';lim=250;}
-    else if(t.man_made==='lighthouse'){sub='light';lim=2000;}
-    else if(t.leisure==='stadium'){sub='stadium';lim=700;}
-    else if(t['generator:source']==='wind'){sub='wind';lim=2000;}
-    else if(t.natural==='peak'){sub='peak';lim=4000;}
-    else if(t.man_made==='water_tower'){sub='tower';lim=400;}
-    if(!sub)continue;
-    if(!name&&!['wind','tower','light'].includes(sub))continue;
-    const n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
-    out.push(mk(sub,name,n.d,{prec:true,bonus:famous-1.5*n.off/lim,lat,lon,r:lim}));
-  }
-  return out;
-}
-
-function wclass(d){
-  if(/^(independent |capital |consolidated )?city\b|^largest city|^county seat/.test(d))return {sub:'city',lim:3000};
-  if(/^(town|borough|village)\b/.test(d))return {sub:'town',lim:1000};
-  if(/amusement park|theme park/.test(d))return {sub:'park',lim:1000};
-  if(/\bzoo\b/.test(d))return {sub:'zoo',lim:800};
-  if(/aquarium/.test(d))return {sub:'aqua',lim:600};
-  if(/\bairport\b/.test(d)&&!/heliport|seaplane/.test(d))return {sub:'plane',lim:1800};
-  if(/\blighthouse\b/.test(d))return {sub:'light',lim:2000};
-  if(/\bcastle\b/.test(d))return {sub:'castle',lim:500};
-  if(/\b(stadium|ballpark|speedway|raceway)\b/.test(d))return {sub:'stadium',lim:700};
-  if(/\btunnel\b/.test(d))return {sub:'tunnel',lim:250};
-  if(/\bbridge\b/.test(d)&&!/covered bridge/.test(d))return {sub:'long',lim:120};
-  if(/^(river|tributary)\b|\briver in\b/.test(d))return {sub:'river',fameOnly:true};
-  if(/^((man-made|artificial) )?(lake|reservoir)\b|\b(lake|reservoir) in\b/.test(d))return {sub:'lake',fameOnly:true};
-  if(/^(mountain|peak|summit)\b|\bmountain in\b/.test(d))return {sub:'peak',lim:4000};
-  if(/\bwind farm\b/.test(d))return {sub:'wind',lim:2000};
-  if(/\bwater tower\b/.test(d))return {sub:'tower',lim:400};
-  return null;
-}
-async function wikiCands(ix){
-  const {c,cum,total}=ix,n=Math.min(40,Math.max(2,Math.ceil(total/10000))),pts=sampleLine(c,cum,n),pages=new Map();
-  const one=async p=>{const j=await getJSON(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${p[0].toFixed(5)}|${p[1].toFixed(5)}&ggsradius=10000&ggslimit=100&prop=coordinates|description|info&colimit=max`,{},20000);return Object.values((j&&j.query&&j.query.pages)||{});};
-  for(let i=0;i<pts.length;i+=6){
-    const rs=await Promise.allSettled(pts.slice(i,i+6).map(one));
-    rs.forEach(r=>{if(r.status==='fulfilled')r.value.forEach(pg=>{if(pg&&pg.pageid)pages.set(pg.pageid,pg);});});
-  }
-  if(!pages.size)throw new Error('wikipedia');
-  const out=[],fame=[];
-  for(const pg of pages.values()){
-    const cl=wclass(str(pg.description,200).toLowerCase());if(!cl)continue;
-    const name=str(pg.title,120).replace(/\s*\(.*\)$/,'').split(',')[0].trim().slice(0,80);if(!name)continue;
-    const len=fin(pg.length,1,1e8)?pg.length:1,f=Math.max(0,Math.min(2.5,(Math.log10(len)-3.7)*1.6));
-    if(cl.fameOnly){fame.push({sub:cl.sub,name,f});continue;}
-    const co=Array.isArray(pg.coordinates)&&pg.coordinates[0];if(!co||!okLL(co.lat,co.lon))continue;
-    const nn=nearest(ix,co.lat,co.lon,cl.lim);if(nn.off>cl.lim)continue;
-    const x=mk(cl.sub,name,nn.d,{bonus:-1.5*nn.off/cl.lim,lat:co.lat,lon:co.lon,r:cl.lim});x.fame=f;out.push(x);
-  }
-  return {out,fame};
-}
-
-/* Crossing a state line is a big moment for kids. Ask for the state at points along the route,
-   then narrow down where it changes. Kept to one request a second, as the service asks. */
-async function stateLines(ix){
-  const {c,cum,total}=ix;if(total<30000)return [];
-  const t0=Date.now(),wait=ms=>new Promise(r=>setTimeout(r,ms));
-  const ask=async d=>{
-    const p=pointAt(c,cum,d);
-    try{const j=await getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=5&lat=${p[0].toFixed(5)}&lon=${p[1].toFixed(5)}`,{headers:{'Accept-Language':'en'}},10000);
-      const a=j&&j.address||{};return str(a.state||a.province||a.region||a.country,40);}
-    catch(e){return '';}
-    finally{await wait(1100);}
-  };
-  const n=Math.min(16,Math.max(2,Math.round(total/25000))),ds=[],ss=[];
-  for(let k=0;k<=n;k++){if(Date.now()-t0>35000)return [];ds.push(total*k/n);ss.push(await ask(total*k/n));}
-  const out=[];
-  for(let k=0;k<n;k++){
-    if(!ss[k]||!ss[k+1]||ss[k]===ss[k+1])continue;
-    let lo=ds[k],hi=ds[k+1];
-    for(let b=0;b<4&&Date.now()-t0<50000;b++){const mid=(lo+hi)/2,s=await ask(mid);if(s===ss[k])lo=mid;else if(s)hi=mid;else break;}
-    const q=pointAt(c,cum,(lo+hi)/2);out.push(mk('sign',ss[k+1],(lo+hi)/2,{prec:true,lat:q[0],lon:q[1],r:3000}));
-  }
-  return out;
-}
-
-/* Merge the same place found by different sources, keep the best details. */
-function merge(list,fame){
-  const fm=new Map();fame.forEach(x=>{const k=x.sub+'|'+norm(x.name);fm.set(k,Math.max(fm.get(k)||0,x.f));});
-  list.forEach(x=>{const k=x.sub+'|'+norm(x.full);if(fm.has(k))x.fame=Math.max(x.fame,fm.get(k));});
-  list.sort((a,b)=>(b.prec-a.prec)||(b.s+b.fame-a.s-a.fame));
-  const kept=[];
-  for(const x of list){
-    const g=GROUP[x.sub]||x.sub,near=(g==='town'||g==='fun')?2500:(x.sub==='wind'||x.sub==='tower'?5000:1500);
-    const m=kept.find(y=>(GROUP[y.sub]||y.sub)===g&&(Math.abs(y.d-x.d)<near||(x.full&&norm(y.full)===norm(x.full))));
-    if(!m){kept.push(x);continue;}
-    m.fame=Math.max(m.fame,x.fame);
-    if(!m.full&&x.full){m.full=x.full;}
-    if(m.sub==='long'&&x.sub==='river'&&x.full){m.look=`We're on a long bridge over the ${x.full}! Look down at the water!`;m.full=m.full||x.full;}
-    if(m.sub==='river'&&x.sub==='long'){m.sub='long';m.n='Long bridge';m.s=Math.max(m.s,x.s);m.look=`We're on a long bridge over the ${m.full||'river'}! Look down at the water!`;}
-    if(m.sub==='tunnel'&&x.full&&!m.full)m.full=x.full;
-    if(!m.prec&&x.prec){m.d=x.d;m.prec=true;m.lat=x.lat;m.lon=x.lon;m.r=x.r;}
-  }
-  return kept;
-}
-function chooseStops(cands,total,durS,customs){
-  const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(10,Math.round(mins/12)));
-  const gap=Math.max(1200,total/(N+1)*.5),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
-  const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame}));
-  const picked=[...customs],count={};
-  for(;;){
-    if(picked.length-customs.length>=N)break;
-    let best=null,bv=-1e9;
-    for(const x of pool){
-      if(x.used||picked.some(p=>Math.abs(p.d-x.d)<gap))continue;
-      const v=x.score-1.3*(count[GROUP[x.sub]||x.sub]||0);
-      if(v>bv){bv=v;best=x;}
-    }
-    if(!best)break;
-    best.used=true;picked.push(best);const g=GROUP[best.sub]||best.sub;count[g]=(count[g]||0)+1;
-  }
-  const ideas=pool.filter(x=>!x.used).sort((a,b)=>b.score-a.score).slice(0,15);
-  return {picked:picked.sort((a,b)=>a.d-b.d),ideas:ideas.sort((a,b)=>a.d-b.d)};
-}
-const asStop=x=>({n:str(x.n,40)||str(x.full,40)||'Stop',full:str(x.full,80),k:x.k,m:x.d/MI,look:str(x.look,160),w:x.w||.5,c:!!x.c,lat:x.lat,lon:x.lon,r:x.r||300});
-async function findStops(ix,durS){
-  const customs=loadSpots().map(sp=>{const n=nearest(ix,sp.lat,sp.lon,500);return n.off<=300?{...sp,n:sp.t,full:'',d:n.d,w:.5,c:true}:null;}).filter(Boolean);
-  const [o,w,s]=await Promise.allSettled([osmCands(ix),wikiCands(ix),stateLines(ix)]);
-  if(o.status==='rejected'&&w.status==='rejected')return {stops:customs.sort((a,b)=>a.d-b.d).map(asStop),ideas:[],failed:true};
-  const list=[...(o.status==='fulfilled'?o.value:[]),...(w.status==='fulfilled'?w.value.out:[]),...(s.status==='fulfilled'?s.value:[])];
-  const fame=w.status==='fulfilled'?w.value.fame:[];
-  const {picked,ideas}=chooseStops(merge(list,fame),ix.total,durS,customs);
-  return {stops:picked.map(asStop),ideas:ideas.map(asStop),partial:o.status==='rejected'};
-}
 
 $('planBtn').addEventListener('click',async()=>{
   $('planBtn').disabled=true;$('preview').hidden=true;
@@ -463,25 +168,37 @@ $('planBtn').addEventListener('click',async()=>{
     const c=thin(gc.filter(q=>Array.isArray(q)&&okLL(q[1],q[0])).map(q=>[q[1],q[0]]));
     if(c.length<2)throw new Error('No driving route found to that place.');
     const cum=cumOf(c),ix=routeIndex(c,cum);planIx=ix;
-    status('Looking for fun things to spot… this can take up to a minute on long trips.');
-    let found={stops:[],ideas:[]},note='';
-    try{found=await findStops(ix,rt.duration);}catch(e){found={stops:[],ideas:[],failed:true};}
-    if(found.failed)note='The landmark finder was busy, so only your own stops are shown. Try planning again in a minute, or add stops yourself.';
-    else if(found.partial)note='Part of the landmark finder was busy, so there may be fewer stops than usual.';
-    const stops=found.stops;ideas=found.ideas;
-    const nick=($('nick').value.trim()||dest.name).slice(0,26);
-    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,mps:fin(rt.distance,1,1e8)&&rt.duration>0?rt.distance/rt.duration:undefined,stops,mi:0,mode:null,half:false,arrived:false,trav});
+    const nick=($('nick').value.trim()||dest.name).slice(0,26),gen=++planGen;
+    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,mps:fin(rt.distance,1,1e8)&&rt.duration>0?rt.distance/rt.duration:undefined,stops:[],mi:0,mode:null,half:false,arrived:false,trav});
     if(!trip)throw new Error('That route could not be used. Try again.');
     const rec=loadRecent().filter(p=>Math.abs(p.lat-dest.lat)+Math.abs(p.lon-dest.lon)>.0005);
     rec.unshift(cleanPlace({nick,name:dest.name,full:dest.full,lat:dest.lat,lon:dest.lon}));store.set('awty-recent',rec.slice(0,6));renderRecent();
-    status(note,!!found.failed);
-    showPreview();
+    /* The parent's own saved spots on this route always come along. */
+    const customs=loadSpots().map(sp=>{const n=nearest(ix,sp.lat,sp.lon,500);return n.off<=300?{...sp,n:sp.t,full:'',d:n.d,w:.5,c:true,sub:'custom',r:300}:null;}).filter(Boolean);
+    ideas=[];touched=false;finding=true;trip.stops=cleanStops(customs.map(x=>({...x,m:x.d/MI})),trip.total);
+    status('');showPreview();
+    /* Stops fill in as each map service answers. Once the parent edits the list, it is left alone. */
+    const apply=res=>{
+      if(gen!==planGen||!trip||trip.mode)return;
+      trip.lights=(res.lights||[]).filter(v=>fin(v,0,trip.total)).slice(0,300);
+      if(touched){const have=new Set([...trip.stops,...ideas].map(x=>x.n+'|'+Math.round(x.m*10)));ideas.push(...cleanStops(res.stops.concat(res.ideas),trip.total).filter(x=>!have.has(x.n+'|'+Math.round(x.m*10))));ideas.sort((a,b)=>a.m-b.m);ideas=ideas.slice(0,20);}
+      else{trip.stops=cleanStops(res.stops,trip.total);ideas=cleanStops(res.ideas,trip.total);}
+      showPreview(false);
+    };
+    const L=loadLikes();let found=null;
+    try{found=await Finder.findStops(ix,rt.duration,{customs,adj:L.adj,nick:nickFinder(L),onUpdate:apply});}catch(e){found=null;}
+    if(gen!==planGen)return;
+    finding=false;
+    if(found)apply(found);else showPreview(false);
+    if(!found||found.failed)status('The landmark finder could not reach the map services, so only your own stops are shown. Try planning again in a minute, or add stops yourself.',true);
+    else if(found.status&&found.status.tiles==='failed')status('Part of the landmark finder was busy, so there may be fewer stops than usual.');
+    else if(found.status&&found.status.details==='failed')status('The stoplight and water tower finder was busy, so there is no stoplight game this time. Plan again later to try for it.');
   }catch(e){status(e.name==='AbortError'?'That took too long. Check the connection and try again.':(e.message||'Something went wrong. Try again.'),true);}
   syncPlan();
 });
 function fmtDur(s){const m=Math.max(1,Math.round(s/60));return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';}
-let ideas=[],planIx=null,editIdx=-1,dlgPlace=null,dlgKind='heart';
-const PICS={heart:'Heart',home:'House',gas:'Gas',food:'Food',shop:'Store',park:'Park',barn:'Farm',town:'Town',fun:'Fun place',bridge:'Bridge',lake:'Water',tower:'Tower',castle:'Castle',plane:'Airport',stadium:'Stadium',star:'Star'};
+let ideas=[],planIx=null,editIdx=-1,dlgPlace=null,dlgKind='heart',planGen=0,touched=false,finding=false;
+const PICS={heart:'Heart',home:'House',gas:'Gas',food:'Food',donut:'Donut',ice:'Ice cream',shop:'Store',park:'Park',barn:'Farm',field:'Fields',town:'Town',fun:'Fun place',bridge:'Bridge',lake:'Water',tower:'Tower',castle:'Castle',plane:'Airport',stadium:'Stadium',train:'Train',fire:'Fire truck',signal:'Stoplight',star:'Star'};
 function stopRow(s,buttons){
   const li=el('li'),sp=el('span');
   const sub=[s.full&&s.full!==s.n?s.full:'',s.c?'your spot':'','mile '+Math.round(s.m)].filter(Boolean).join(' · ');
@@ -492,14 +209,15 @@ function stopRow(s,buttons){
 function showPreview(scroll=true){
   $('preview').hidden=false;
   $('pvTitle').textContent='Trip to '+trip.to;
-  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. ${trip.stops.length} things to spot. Tap ✎ to rename one, × to drop it.`;
+  const nl=(trip.lights||[]).length;
+  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. `+(finding&&!trip.stops.length?'Looking for things to spot…':`${trip.stops.length} things to spot${finding?' so far, still looking…':'.'} Tap ✎ to rename one, × to drop it.`)+(nl?` Stoplight game: ${nl} stoplight${nl>1?'s':''} to count.`:'');
   const ol=$('pvStops');ol.replaceChildren();
   trip.stops.forEach((s,i)=>ol.append(stopRow(s,[
     ['✎','Edit '+s.n,()=>openDlg(i)],
-    ['×','Remove '+s.n,()=>{const [r]=trip.stops.splice(i,1);if(!r.c){ideas.push(r);ideas.sort((a,b)=>a.m-b.m);}showPreview(false);}]
+    ['×','Remove '+s.n,()=>{touched=true;const [r]=trip.stops.splice(i,1);if(!r.c){ideas.push(r);ideas.sort((a,b)=>a.m-b.m);like(r.sub,-.5);}showPreview(false);}]
   ])));
   const il=$('pvIdeas');il.replaceChildren();
-  ideas.forEach((s,i)=>il.append(stopRow(s,[['+','Add '+s.n,()=>{if(trip.stops.length>=20)return;ideas.splice(i,1);trip.stops.push(s);trip.stops.sort((a,b)=>a.m-b.m);showPreview(false);}]])));
+  ideas.forEach((s,i)=>il.append(stopRow(s,[['+','Add '+s.n,()=>{if(trip.stops.length>=20)return;touched=true;ideas.splice(i,1);trip.stops.push(s);trip.stops.sort((a,b)=>a.m-b.m);like(s.sub,.5);showPreview(false);}]])));
   $('ideasBox').hidden=!ideas.length;
   if(scroll)$('preview').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -515,7 +233,8 @@ function openDlg(i){
   $('dlgWhere').hidden=!!s;$('spotQ').value='';$('spotRes').replaceChildren();$('spotInfo').hidden=true;$('dlgErr').textContent='';
   $('spotTitle').value=s?s.n:'';$('spotLook').value=s?s.look:'';
   dlgKind=s?s.k:'heart';renderPics();
-  $('spotSaveRow').hidden=!!(s&&!s.c);$('spotSave').checked=true;
+  $('spotSaveRow').hidden=!!(s&&!s.c&&(!s.sub||!okLL(s.lat,s.lon)));$('spotSave').checked=true;
+  $('spotSaveText').textContent=s&&!s.c?'Remember this name for future trips':'Remember this spot for future trips';
   $('stopDlg').hidden=false;(s?$('spotTitle'):$('spotQ')).focus();
 }
 async function spotSearch(){
@@ -547,6 +266,7 @@ $('stopForm').addEventListener('submit',e=>{
   if(editIdx>=0){
     const s=trip.stops[editIdx];
     if(s.c&&$('spotSave').checked&&okLL(s.lat,s.lon))saveSpot({t,look,k:dlgKind,lat:s.lat,lon:s.lon},s);
+    if(!s.c&&(t!==s.n||look!==s.look)){like(s.sub,.25);if($('spotSave').checked)rememberNick(s,t,look);}
     s.n=t;s.look=look;s.k=dlgKind;
   }else{
     if(!dlgPlace){$('dlgErr').textContent='Search for where it is, then pick it from the list.';return;}
@@ -556,7 +276,7 @@ $('stopForm').addEventListener('submit',e=>{
     trip.stops.sort((a,b)=>a.m-b.m);
     if($('spotSave').checked)saveSpot({t,look,k:dlgKind,lat:dlgPlace.lat,lon:dlgPlace.lon});
   }
-  $('stopDlg').hidden=true;showPreview(false);
+  touched=true;$('stopDlg').hidden=true;showPreview(false);
 });
 $('goBtn').addEventListener('click',()=>startTrip('gps'));
 $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
@@ -564,13 +284,13 @@ $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
 /* ---------- kids screen ---------- */
 const sc=$('sc');
 let tripGen=0,offHits=0,jumpHits=0,lastAccept=0,banner=null,lastProj=null,still=null,curO=0;
-let arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
+let lastSpeak=0,arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
 const FAKE=[180,60,20];
 const EDGE=10; /* miles from the planned road that reach the edge of the screen */
 const curDet=()=>{const d=trip&&trip.dets&&trip.dets[trip.dets.length-1];return d&&d.to==null?d:null;};
 
 function startTrip(m){
-  trip.mode=m;trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
+  trip.mode=m;trip.mi=0;trip.ls=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
   store.set('awty-trip',trip);
   enterKids(true);
 }
@@ -897,10 +617,12 @@ function update(p){
   });
   const left=Math.max(0,TOT-mi+(det?curO:0)),secs=left*MI/trip.mps,mins=Math.ceil(secs/60);
   const ban=banner&&Date.now()<banner.until?banner:null,pit=det&&det.pitNow;
-  const key=[nx,lk,nx>0?fmtMi(ST[nx].J-mi):0,mins,arrived,ban&&ban.kick,pit].join('|');
+  const NL=(trip.lights||[]).length,passed=NL?trip.lights.filter(v=>mi>=v-.005).length:0;
+  const key=[nx,lk,nx>0?fmtMi(ST[nx].J-mi):0,mins,arrived,ban&&ban.kick,pit,passed].join('|');
   if(key===hudKey)return;
   hudKey=key;
   $('stars').textContent=ST.filter((s,i)=>i>0&&i<LAST&&doneAt(s,i)).length+' of '+(ST.length-2);
+  $('lightPill').hidden=!NL;if(NL)$('lights').textContent=passed+' of '+NL;
   $('eta').textContent=arrived?'Here!':fmtDur(secs);
   const c=Math.round(mins/22*2)/2;
   $('toons').textContent=arrived?'':c<=.5?'about half a cartoon':'about '+(c%1?(Math.floor(c)+'½'):c)+' cartoon'+(c>1?'s':'');
@@ -916,11 +638,18 @@ function update(p){
 
 function speak(text){
   if(!sound||!('speechSynthesis' in window))return;
+  lastSpeak=Date.now();
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=.95;u.pitch=1.15;speechSynthesis.speak(u);}catch(e){}
 }
 function events(){
   const lk=lookIdx();
   if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak('Look out your window! '+ST[lk].look);}
+  /* Stoplight game: call out each light just before we reach it, unless lights come too thick and fast. */
+  const LT=trip.lights||[];
+  while((trip.ls|0)<LT.length&&mi>=LT[trip.ls|0]-.12){
+    const i=trip.ls|0,L=LT[i];trip.ls=i+1;
+    if(!curDet()&&mi<=L+.02&&(i===0||L-LT[i-1]>.3)&&Date.now()-lastSpeak>6000)speak(`Stoplight number ${i+1}! Is it red or green?`);
+  }
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
   if(!trip.almost&&!arrived&&!curDet()&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
   if(!arrived&&mi>=TOT-.001){
@@ -975,7 +704,7 @@ let clearArmed=false;
 $('clearData').addEventListener('click',()=>{
   const b=$('clearData');
   if(!clearArmed){clearArmed=true;b.textContent='Tap again to erase everything saved';setTimeout(()=>{clearArmed=false;b.textContent='Erase saved places, spots and trips';},5000);return;}
-  try{localStorage.removeItem('awty-recent');localStorage.removeItem('awty-trip');localStorage.removeItem('awty-spots');}catch(e){}
+  try{['awty-recent','awty-trip','awty-spots','awty-likes'].forEach(k=>localStorage.removeItem(k));}catch(e){}
   clearArmed=false;b.textContent='Erase saved places, spots and trips';trip=null;$('preview').hidden=true;renderRecent();showResume();status('Saved places, spots and trips erased from this phone.');
 });
 renderRecent();showResume();
