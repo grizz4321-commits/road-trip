@@ -36,7 +36,7 @@ function cleanTrip(t){
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
     dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,mi:fin(t.mi,0,total)?t.mi:0,
     mode:t.mode==='fake'||t.mode==='gps'?t.mode:null,said:Array.isArray(t.said)?t.said.filter(Number.isInteger).slice(0,20):[],
-    half:t.half===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'pup'};
+    half:t.half===true,almost:t.almost===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'pup'};
 }
 const loadRecent=()=>(Array.isArray(store.get('awty-recent',[]))?store.get('awty-recent',[]):[]).map(cleanPlace).filter(Boolean).slice(0,6);
 const loadTrip=()=>cleanTrip(store.get('awty-trip',null));
@@ -298,16 +298,16 @@ $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
 
 /* ---------- kids screen ---------- */
 const sc=$('sc');
-let ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,lastIdx=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
+let arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,lastIdx=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
 const FAKE=[180,60,20];
 
 function startTrip(m){
-  trip.mode=m;trip.mi=0;trip.said=[];trip.half=false;trip.arrived=false;trip.trav=trav;
+  trip.mode=m;trip.mi=0;trip.said=[];trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
   store.set('awty-trip',trip);
   enterKids(true);
 }
 function enterKids(fresh){
-  mode=trip.mode;mi=target=trip.mi||0;arrived=!!trip.arrived;trav=trip.trav||trav;lastIdx=null;hudKey='';
+  mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;lastIdx=null;hudKey='';
   TOT=Math.max(.1,trip.total);
   ST=[{n:'Start',k:'home',m:0},...trip.stops,{n:trip.to,k:'goal',m:TOT}];
   trip.cum=cumOf(trip.c);
@@ -339,7 +339,7 @@ function startGPS(){
 function stopGPS(){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}}
 function onPos(p){
   const {latitude:lat,longitude:lon,accuracy,speed}=p.coords;
-  if(accuracy>1000)return;
+  if(!okLL(lat,lon)||!(accuracy<=150))return; /* ignore rough fixes; car GPS is usually 5-20 m */
   lastLoc=[lat,lon];lastFix=Date.now();
   const c=trip.c,cum=trip.cum;
   let pr=lastIdx==null?project(c,cum,lat,lon,0,c.length):project(c,cum,lat,lon,lastIdx-40,lastIdx+600);
@@ -348,9 +348,16 @@ function onPos(p){
   if(pr.off>3000){note.hidden=false;note.textContent='Off the planned road';}else note.hidden=true;
   lastIdx=pr.i;
   const along=pr.d/MI;
-  if(along>=target||target-along>.25)target=along;
   moving=(speed||0)>1.5;
-  if(hav([lat,lon],trip.dest)<150||TOT-along<.08)target=TOT;
+  /* Arrival needs a precise fix right at the destination, seen twice in a row (or once while stopped).
+     Until then the driver waits just short of the finish instead of celebrating early. */
+  const dDest=hav([lat,lon],trip.dest),remain=cum[cum.length-1]-pr.d;
+  if(accuracy<=60&&(dDest<=35||(remain<=25&&dDest<=80))){
+    arriveHits++;
+    if(arriveHits>=2||(speed!=null&&speed<1.5)){target=TOT;return;}
+  }else arriveHits=0;
+  const capped=Math.min(along,TOT-.012);
+  if(capped>=target||target-capped>.25)target=Math.max(0,capped);
 }
 
 function at(fr){
@@ -471,6 +478,7 @@ function update(p){
   const foot=$('foot');
   if(arrived){foot.className='foot look';$('footKick').textContent='You did it!';$('footName').textContent='We made it to '+trip.to;$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
   else if(lk>=0){foot.className='foot look';$('footKick').textContent='Look out your window!';$('footName').textContent=ST[lk].look;$('footDist').textContent=ST[lk].m-mi>=.05?fmtMi(ST[lk].m-mi)+' mi':'';$('footIcon').setAttribute('href','#i-'+ST[lk].k);}
+  else if(nx===LAST&&TOT-mi<=.3&&TOT>1){foot.className='foot look';$('footKick').textContent='Almost there!';$('footName').textContent='Look for '+trip.to+'!';$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
   else if(nx>0){foot.className='foot';$('footKick').textContent=nx===LAST?'Last stop':'Next stop';$('footName').textContent=ST[nx].n;$('footDist').textContent=fmtMi(ST[nx].m-mi)+' mi';$('footIcon').setAttribute('href','#i-'+ST[nx].k);}
 }
 
@@ -482,6 +490,7 @@ function events(){
   const lk=lookIdx();
   if(lk>0&&!trip.said.includes(lk)){trip.said.push(lk);speak('Look out your window! '+ST[lk].look);}
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
+  if(!trip.almost&&!arrived&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
   if(!arrived&&mi>=TOT-.001){
     arrived=trip.arrived=true;playing=false;$('arrive').hidden=false;confetti();speak(`We made it to ${trip.to}!`);store.set('awty-trip',trip);
   }
@@ -519,7 +528,8 @@ gear.addEventListener('contextmenu',e=>e.preventDefault());
 $('closeMenu').addEventListener('click',()=>{$('menu').hidden=true;});
 $('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound)try{speechSynthesis.cancel();}catch(x){}});
 document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.addEventListener('click',()=>{fspd=+b.dataset.s;document.querySelectorAll('#fakeCtl .seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(!arrived)playing=true;}));
-$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.said=[];trip.half=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
+$('hereBtn').addEventListener('click',()=>{$('menu').hidden=true;if(!arrived){target=TOT;mi=TOT;}});
+$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.said=[];trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
 $('endBtn').addEventListener('click',()=>{try{localStorage.removeItem('awty-trip');}catch(e){}trip=null;exitKids();$('preview').hidden=true;});
 
 /* ---------- resume ---------- */
