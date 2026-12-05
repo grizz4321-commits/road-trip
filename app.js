@@ -33,7 +33,7 @@ function cleanTrip(t){
   const total=t.total;
   const stops=(Array.isArray(t.stops)?t.stops:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,total)).slice(0,20)
     .map(x=>({n:str(x.n,40)||'Stop',full:str(x.full,80),k:x.k,m:x.m,look:str(x.look,160)||'Look out your window!',w:fin(x.w,.05,3)?x.w:.5,c:x.c===true,
-      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,sd:x.sd===true})).sort((a,b)=>a.m-b.m);
+      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true})).sort((a,b)=>a.m-b.m);
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
     dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,mi:fin(t.mi,0,total)?t.mi:0,
     mps:fin(t.mps,.5,80)?t.mps:Math.max(.5,Math.min(80,total*MI/(fin(t.dur,1,1e7)?t.dur:total*65))),
@@ -242,7 +242,7 @@ const SPOT={
 const GROUP={village:'town',city:'town',long:'bridge',river:'bridge',park:'fun',zoo:'fun',aqua:'fun',monument:'castle'};
 function mk(sub,name,d,o={}){
   const S=SPOT[sub];name=str(name,80);
-  return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look:S.look(name),w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0};
+  return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look:S.look(name),w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0,lat:o.lat,lon:o.lon,r:o.r};
 }
 const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 
@@ -281,14 +281,15 @@ out geom tags;`;
     const t=el&&el.tags||{},name=str(t['name:en'],80)||str(t.name,80),famous=t.wikipedia||t.wikidata?1:0;
     if(el.type==='way'&&Array.isArray(el.geometry)){
       const g=el.geometry.filter(p=>p&&okLL(p.lat,p.lon)).map(p=>[p.lat,p.lon]);if(g.length<2)continue;
-      if(t.waterway==='river'){const d=crossAt(ix,g);if(d!=null)out.push(mk('river',name,d,{prec:true,bonus:famous}));}
-      else if(t.railway==='rail'){if(t.tunnel||t.bridge)continue;const d=crossAt(ix,g);if(d!=null)out.push(mk('train','',d,{prec:true}));}
-      else if(t.tunnel==='yes'){const r=onRoute(ix,g,40);if(r&&r.len>=80)out.push(mk('tunnel',str(t['tunnel:name'],80)||'',r.d,{prec:true,bonus:Math.min(1,r.len/2000)+famous}));}
-      else if(t.bridge){const r=onRoute(ix,g,40);if(r&&r.len>=400)out.push(mk('long',str(t['bridge:name'],80)||'',r.d,{prec:true,bonus:Math.min(1.5,r.len/3000)+famous}));}
+      const at=d=>{const q=pointAt(ix.c,ix.cum,d);return {lat:q[0],lon:q[1]};};
+      if(t.waterway==='river'){const d=crossAt(ix,g);if(d!=null)out.push(mk('river',name,d,{prec:true,bonus:famous,...at(d),r:150}));}
+      else if(t.railway==='rail'){if(t.tunnel||t.bridge)continue;const d=crossAt(ix,g);if(d!=null)out.push(mk('train','',d,{prec:true,...at(d),r:150}));}
+      else if(t.tunnel==='yes'){const r=onRoute(ix,g,40);if(r&&r.len>=80)out.push(mk('tunnel',str(t['tunnel:name'],80)||'',r.d,{prec:true,bonus:Math.min(1,r.len/2000)+famous,...at(r.d),r:100}));}
+      else if(t.bridge){const r=onRoute(ix,g,40);if(r&&r.len>=400)out.push(mk('long',str(t['bridge:name'],80)||'',r.d,{prec:true,bonus:Math.min(1.5,r.len/3000)+famous,...at(r.d),r:100}));}
       else if(t.natural==='water'&&name){
-        let best={off:Infinity,d:0};
-        for(let i=0;i<g.length;i+=Math.max(1,Math.floor(g.length/400))){const n=nearest(ix,g[i][0],g[i][1],300);if(n.off<best.off)best=n;}
-        if(best.off<=150)out.push(mk('lake',name,best.d,{prec:true,bonus:famous}));
+        let best={off:Infinity,d:0},bp=g[0];
+        for(let i=0;i<g.length;i+=Math.max(1,Math.floor(g.length/400))){const n=nearest(ix,g[i][0],g[i][1],300);if(n.off<best.off){best=n;bp=g[i];}}
+        if(best.off<=150)out.push(mk('lake',name,best.d,{prec:true,bonus:famous,lat:bp[0],lon:bp[1],r:200}));
       }
       continue;
     }
@@ -298,7 +299,7 @@ out geom tags;`;
       if(!name)continue;sub=t.place;lim=popRadius(t,t.place);
       const pop=+(t.population||0),pb=pop>0?Math.max(0,Math.min(2.5,Math.log10(pop)-3)):0;
       const n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
-      out.push(mk(sub,name,n.d,{prec:true,bonus:pb+famous-n.off/lim}));continue;
+      out.push(mk(sub,name,n.d,{prec:true,bonus:pb+famous-n.off/lim,lat,lon,r:lim}));continue;
     }
     if(t.tourism==='theme_park'){sub='park';lim=1000;}
     else if(t.tourism==='zoo'){sub='zoo';lim=800;}
@@ -314,7 +315,7 @@ out geom tags;`;
     if(!sub)continue;
     if(!name&&!['wind','tower','light'].includes(sub))continue;
     const n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
-    out.push(mk(sub,name,n.d,{prec:true,bonus:famous-1.5*n.off/lim}));
+    out.push(mk(sub,name,n.d,{prec:true,bonus:famous-1.5*n.off/lim,lat,lon,r:lim}));
   }
   return out;
 }
@@ -354,7 +355,7 @@ async function wikiCands(ix){
     if(cl.fameOnly){fame.push({sub:cl.sub,name,f});continue;}
     const co=Array.isArray(pg.coordinates)&&pg.coordinates[0];if(!co||!okLL(co.lat,co.lon))continue;
     const nn=nearest(ix,co.lat,co.lon,cl.lim);if(nn.off>cl.lim)continue;
-    const x=mk(cl.sub,name,nn.d,{bonus:-1.5*nn.off/cl.lim});x.fame=f;out.push(x);
+    const x=mk(cl.sub,name,nn.d,{bonus:-1.5*nn.off/cl.lim,lat:co.lat,lon:co.lon,r:cl.lim});x.fame=f;out.push(x);
   }
   return {out,fame};
 }
@@ -378,7 +379,7 @@ async function stateLines(ix){
     if(!ss[k]||!ss[k+1]||ss[k]===ss[k+1])continue;
     let lo=ds[k],hi=ds[k+1];
     for(let b=0;b<4&&Date.now()-t0<50000;b++){const mid=(lo+hi)/2,s=await ask(mid);if(s===ss[k])lo=mid;else if(s)hi=mid;else break;}
-    out.push(mk('sign',ss[k+1],(lo+hi)/2,{prec:true}));
+    const q=pointAt(c,cum,(lo+hi)/2);out.push(mk('sign',ss[k+1],(lo+hi)/2,{prec:true,lat:q[0],lon:q[1],r:3000}));
   }
   return out;
 }
@@ -398,7 +399,7 @@ function merge(list,fame){
     if(m.sub==='long'&&x.sub==='river'&&x.full){m.look=`We're on a long bridge over the ${x.full}! Look down at the water!`;m.full=m.full||x.full;}
     if(m.sub==='river'&&x.sub==='long'){m.sub='long';m.n='Long bridge';m.s=Math.max(m.s,x.s);m.look=`We're on a long bridge over the ${m.full||'river'}! Look down at the water!`;}
     if(m.sub==='tunnel'&&x.full&&!m.full)m.full=x.full;
-    if(!m.prec&&x.prec){m.d=x.d;m.prec=true;}
+    if(!m.prec&&x.prec){m.d=x.d;m.prec=true;m.lat=x.lat;m.lon=x.lon;m.r=x.r;}
   }
   return kept;
 }
@@ -421,7 +422,7 @@ function chooseStops(cands,total,durS,customs){
   const ideas=pool.filter(x=>!x.used).sort((a,b)=>b.score-a.score).slice(0,15);
   return {picked:picked.sort((a,b)=>a.d-b.d),ideas:ideas.sort((a,b)=>a.d-b.d)};
 }
-const asStop=x=>({n:str(x.n,40)||str(x.full,40)||'Stop',full:str(x.full,80),k:x.k,m:x.d/MI,look:str(x.look,160),w:x.w||.5,c:!!x.c,lat:x.lat,lon:x.lon});
+const asStop=x=>({n:str(x.n,40)||str(x.full,40)||'Stop',full:str(x.full,80),k:x.k,m:x.d/MI,look:str(x.look,160),w:x.w||.5,c:!!x.c,lat:x.lat,lon:x.lon,r:x.r||300});
 async function findStops(ix,durS){
   const customs=loadSpots().map(sp=>{const n=nearest(ix,sp.lat,sp.lon,500);return n.off<=300?{...sp,n:sp.t,full:'',d:n.d,w:.5,c:true}:null;}).filter(Boolean);
   const [o,w,s]=await Promise.allSettled([osmCands(ix),wikiCands(ix),stateLines(ix)]);
@@ -651,8 +652,9 @@ async function reroute(){
     const ncum=cumOf(nc),nix=routeIndex(nc,ncum),startD=hereD;
     const passed=trip.stops.filter(x=>x.m*MI<=dep);
     const ahead=trip.stops.filter(x=>x.m*MI>dep).map(x=>{
-      const pt=okLL(x.lat,x.lon)?[x.lat,x.lon]:pointAt(oc,ocum,x.m*MI),n=nearest(nix,pt[0],pt[1],400);
-      return n.off<=250?{...x,m:(startD+n.d)/MI}:null;
+      /* Keep a stop if the new road still passes close enough to see it. */
+      const pt=okLL(x.lat,x.lon)?[x.lat,x.lon]:pointAt(oc,ocum,x.m*MI),lim=Math.min(6000,x.r||250),n=nearest(nix,pt[0],pt[1],lim+100);
+      return n.off<=lim?{...x,m:(startD+n.d)/MI}:null;
     }).filter(Boolean);
     trip.c=combined;trip.total=ccum[ccum.length-1]/MI;trip.mps=Math.max(.5,Math.min(80,rt.distance/rt.duration));
     trip.stops=[...passed,...ahead].sort((a,b)=>a.m-b.m);
