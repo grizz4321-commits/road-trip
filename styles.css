@@ -157,3 +157,4 @@ button{font:inherit;color:inherit;cursor:pointer}
 #sc .bd.skip{opacity:.38;filter:grayscale(1)}
 #sc .post.skip,#sc .lb.skip{opacity:.4}
 #sc .rd.side{stroke:var(--road);opacity:.92}
+#sc .guess{fill:none;stroke:var(--sunny);stroke-width:3.5;stroke-linecap:round;stroke-dasharray:2 9;opacity:.95}

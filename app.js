@@ -11,7 +11,7 @@ const $=id=>document.getElementById(id);
 const f1=n=>n.toFixed(1);
 const MI=1609.344;
 const rng=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/2147483647;};
-const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star']);
+const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star','gas']);
 const DRIVERS=['pup','kitty','dino'];
 const fin=(v,lo,hi)=>typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi;
 const str=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):'';
@@ -29,7 +29,7 @@ const thin=c=>thinTo(c,MAXPTS);
 function cleanStops(list,max){
   return (Array.isArray(list)?list:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,max)).slice(0,20)
     .map(x=>({n:str(x.n,40)||'Stop',full:str(x.full,80),k:x.k,m:x.m,look:str(x.look,160)||'Look out your window!',w:fin(x.w,.05,3)?x.w:.5,c:x.c===true,
-      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true})).sort((a,b)=>a.m-b.m);
+      lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true,seen:x.seen===true})).sort((a,b)=>a.m-b.m);
 }
 function cleanTrip(t){
   if(!t||typeof t!=='object'||!Array.isArray(t.c)||t.c.length<2||t.c.length>MAXPTS+1)return null;
@@ -37,16 +37,17 @@ function cleanTrip(t){
   for(const q of t.c){if(!Array.isArray(q)||!okLL(q[0],q[1]))return null;c.push([q[0],q[1]]);}
   if(!Array.isArray(t.dest)||!okLL(t.dest[0],t.dest[1])||!fin(t.total,.01,20000))return null;
   const total=t.total,stops=cleanStops(t.stops,total);
-  /* Detours: side roads that branch off the planned road (and may rejoin it). */
-  const dets=[];let lastTo=0;
-  for(const d of (Array.isArray(t.dets)?t.dets:[]).slice(0,6)){
-    if(!d||!Array.isArray(d.c)||d.c.length<2||d.c.length>4001||!fin(d.from,lastTo-1e-6,total)||!fin(d.len,.001,20000))break;
-    const dc=[];for(const q of d.c){if(!Array.isArray(q)||!okLL(q[0],q[1])){dc.length=0;break;}dc.push([q[0],q[1]]);}
-    if(dc.length<2)break;
-    const to=d.to==null?null:fin(d.to,d.from,total)?d.to:undefined;if(to===undefined)break;
-    dets.push({from:d.from,to,c:dc,len:d.len,stops:cleanStops(d.stops,d.len)});
-    if(to==null)break;lastTo=to;
+  /* Detours: the trail actually driven away from the planned road, as [along, signed offset, drawn along, driven] in miles. */
+  const dets=[];
+  for(const d of (Array.isArray(t.dets)?t.dets:[]).slice(-8)){
+    if(!d||!fin(d.from,0,total)||!Array.isArray(d.pts)||!d.pts.length||d.pts.length>3001)continue;
+    const pts=d.pts.filter(q=>Array.isArray(q)&&fin(q[0],-1,total+1)&&fin(q[1],-2000,2000)&&fin(q[2],-1,total+1)&&fin(q[3],0,1e5)).map(q=>[q[0],q[1],q[2],q[3]]);
+    if(!pts.length)continue;
+    dets.push({from:d.from,to:d.to==null?null:fin(d.to,0,total)?d.to:d.from,pts,amax:fin(d.amax,0,total)?d.amax:d.from,
+      pits:(Array.isArray(d.pits)?d.pits:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<pts.length).slice(0,20),
+      ll:Array.isArray(d.ll)&&okLL(d.ll[0],d.ll[1])?[d.ll[0],d.ll[1]]:null,onHits:0});
   }
+  dets.forEach((d,i)=>{if(i<dets.length-1&&d.to==null)d.to=d.amax;});
   return {to:str(t.to,26)||'Our trip',full:str(t.full,300),dest:[t.dest[0],t.dest[1]],c,total,
     dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,dets,mi:fin(t.mi,0,40000)?t.mi:0,
     mps:fin(t.mps,.5,80)?t.mps:Math.max(.5,Math.min(80,total*MI/(fin(t.dur,1,1e7)?t.dur:total*65))),
@@ -479,7 +480,7 @@ $('planBtn').addEventListener('click',async()=>{
 });
 function fmtDur(s){const m=Math.max(1,Math.round(s/60));return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';}
 let ideas=[],planIx=null,editIdx=-1,dlgPlace=null,dlgKind='heart';
-const PICS={heart:'Heart',home:'House',food:'Food',shop:'Store',park:'Park',barn:'Farm',town:'Town',fun:'Fun place',bridge:'Bridge',lake:'Water',tower:'Tower',castle:'Castle',plane:'Airport',stadium:'Stadium',star:'Star'};
+const PICS={heart:'Heart',home:'House',gas:'Gas',food:'Food',shop:'Store',park:'Park',barn:'Farm',town:'Town',fun:'Fun place',bridge:'Bridge',lake:'Water',tower:'Tower',castle:'Castle',plane:'Airport',stadium:'Stadium',star:'Star'};
 function stopRow(s,buttons){
   const li=el('li'),sp=el('span');
   const sub=[s.full&&s.full!==s.n?s.full:'',s.c?'your spot':'','mile '+Math.round(s.m)].filter(Boolean).join(' · ');
@@ -561,52 +562,30 @@ $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
 
 /* ---------- kids screen ---------- */
 const sc=$('sc');
-let tripGen=0,offSince=0,farHits=0,jumpHits=0,trail=[],departJ=0,lastAccept=0,lastReroute=0,rerouting=false,bannerUntil=0;
-let arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,lastIdx=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
+let tripGen=0,offHits=0,jumpHits=0,lastAccept=0,banner=null,lastProj=null,still=null,curO=0;
+let arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
 const FAKE=[180,60,20];
+const EDGE=10; /* miles from the planned road that reach the edge of the screen */
+const curDet=()=>{const d=trip&&trip.dets&&trip.dets[trip.dets.length-1];return d&&d.to==null?d:null;};
 
 function startTrip(m){
-  trip.mode=m;trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
+  trip.mode=m;trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
   store.set('awty-trip',trip);
   enterKids(true);
 }
-/* The journey is a chain of pieces: stretches of the planned road and side roads for detours.
-   J = miles along the journey as actually driven. */
-let PIECES=[],mainIx=null;
-const mIx=()=>mainIx||(mainIx=routeIndex(trip.c,trip.cum));
-function journey(){
-  const P=[];let J=0,a=0;
-  for(let i=0;i<trip.dets.length;i++){
-    const d=trip.dets[i];
-    P.push({seg:-1,a,b:d.from,J0:J});J+=Math.max(0,d.from-a);
-    P.push({seg:i,a:0,b:d.len,J0:J});J+=d.len;
-    if(d.to==null){a=null;break;}
-    a=d.to;
-  }
-  if(a!=null){P.push({seg:-1,a,b:trip.total,J0:J});J+=Math.max(0,trip.total-a);}
-  return {P,total:J};
-}
-function pieceAt(J){let p=PIECES[0];for(const q of PIECES)if(J>=q.J0-1e-9)p=q;return p;}
+/* Stops a detour went past without getting within a mile are "missed": faded, not counted. */
 function layoutTrip(){
   if(!Array.isArray(trip.dets))trip.dets=[];
-  trip.cum=cumOf(trip.c);trip.dets.forEach(d=>{d.cum=cumOf(d.c);if(!Array.isArray(d.stops))d.stops=[];});mainIx=null;
-  const j=journey();PIECES=j.P;TOT=Math.max(.1,j.total);
-  const list=[];
-  trip.stops.forEach(s=>{
-    s.seg=-1;s.J=null;s.skip=trip.dets.some(d=>s.m>d.from+1e-6&&(d.to==null||s.m<d.to-1e-6));
-    if(s.skip)return;
-    const p=PIECES.find(p=>p.seg===-1&&s.m>=p.a-1e-6&&s.m<=p.b+1e-6);
-    if(p){s.J=p.J0+(s.m-p.a);list.push(s);}
-  });
-  trip.dets.forEach((d,i)=>{const p=PIECES.find(p=>p.seg===i);d.stops.forEach(s=>{s.seg=i;s.skip=false;s.J=p?p.J0+s.m:null;if(p)list.push(s);});});
-  list.sort((a,b)=>a.J-b.J);
-  ST=[{n:'Start',k:'home',J:0,m:0,seg:-1},...list.filter(s=>s.J<TOT),{n:trip.to,k:'goal',J:TOT,m:trip.total,seg:-1}];
+  trip.cum=cumOf(trip.c);TOT=Math.max(.1,trip.total);
+  trip.stops.forEach(s=>{s.J=s.m;s.skip=!s.seen&&trip.dets.some(d=>s.m>d.from+1e-6&&s.m<(d.to==null?d.amax:d.to)-1e-6);});
+  ST=[{n:'Start',k:'home',J:0,m:0},...trip.stops.filter(s=>!s.skip&&s.m<TOT),{n:trip.to,k:'goal',J:TOT,m:TOT}];
   for(let i=1;i<ST.length-1;i++){const w=Math.min(ST[i].w||.5,Math.max(.15,(ST[i].J-ST[i-1].J)*.6));ST[i].wb=w;ST[i].wa=Math.min(.3,w*.5);}
   hudKey='';
 }
+const skipSig=()=>trip.stops.map(s=>s.skip?1:0).join('');
 function enterKids(fresh){
   mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;
-  tripGen++;offSince=0;farHits=0;jumpHits=0;trail=[];lastAccept=0;rerouting=false;bannerUntil=0;
+  tripGen++;offHits=0;jumpHits=0;lastAccept=0;banner=null;lastProj=null;still=null;curO=0;
   layoutTrip();
   $('setup').hidden=true;$('kids').hidden=false;$('menu').hidden=true;
   $('destName').textContent=trip.to;$('arriveTo').textContent='Hello, '+trip.to+'!';
@@ -636,115 +615,97 @@ function startGPS(){
 function stopGPS(){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}}
 function gpsNote(text){const n=$('gpsNote');n.hidden=!text;if(text)n.textContent=text;}
 function idxAt(cum,d){let lo=0,hi=cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(cum[m]<d)lo=m;else hi=m;}return lo;}
-function cutAt(c,cum,d){const out=[];for(let i=0;i<c.length&&cum[i]<d;i++)out.push(c[i]);out.push(pointAt(c,cum,d));return out;}
-function onPos(p){
-  const {latitude:lat,longitude:lon,accuracy,speed}=p.coords;
-  if(!okLL(lat,lon)||!(accuracy<=150)||!trip)return; /* ignore rough fixes; car GPS is usually 5-20 m */
-  const now=Date.now();lastLoc=[lat,lon];lastFix=now;moving=(speed||0)>1.5;
-  const dDest=hav([lat,lon],trip.dest),pc=pieceAt(target);
-  let J,off,nearEnd=false;
-  if(pc.seg===-1){
-    const c=trip.c,cum=trip.cum,i0=Math.max(0,idxAt(cum,pc.a*MI-300)),i1=Math.min(c.length-1,idxAt(cum,pc.b*MI+60)+1);
-    const pr=project(c,cum,lat,lon,i0,i1);off=pr.off;J=pc.J0+(pr.d/MI-pc.a);
-    nearEnd=pc===PIECES[PIECES.length-1]&&cum[cum.length-1]-pr.d<=25;
-  }else{
-    const d=trip.dets[pc.seg],pr=project(d.c,d.cum,lat,lon,0,d.c.length),L=d.cum[d.cum.length-1];
-    off=pr.off;J=pc.J0+pr.d/MI;nearEnd=d.to==null&&L-pr.d<=25;
-    /* Reached the end of the side road: back on the planned road. */
-    const nx=PIECES[PIECES.indexOf(pc)+1];
-    if(nx&&L-pr.d<150){const m=nearest(mIx(),lat,lon,150);if(m.off<40&&m.d>=nx.a*MI-40){J=nx.J0+Math.max(0,m.d/MI-nx.a);off=m.off;}}
+/* Closest point on the planned road, and which side of it we are on (+ = left of the direction of travel). */
+function projS(c,cum,lat,lon,i0,i1){
+  const kx=111320*Math.cos(lat*Math.PI/180),ky=110540;
+  let best={off:Infinity,d:0,sgn:1};
+  i0=Math.max(0,i0|0);i1=Math.min(c.length-1,i1|0);
+  for(let i=i0;i<i1;i++){
+    const ax=(c[i][1]-lon)*kx,ay=(c[i][0]-lat)*ky,bx=(c[i+1][1]-lon)*kx,by=(c[i+1][0]-lat)*ky;
+    const vx=bx-ax,vy=by-ay,L2=vx*vx+vy*vy;
+    let u=L2?-(ax*vx+ay*vy)/L2:0;u=Math.max(0,Math.min(1,u));
+    const qx=ax+vx*u,qy=ay+vy*u,off=Math.hypot(qx,qy);
+    if(off<best.off)best={off,d:cum[i]+(cum[i+1]-cum[i])*u,sgn:(vy*qx-vx*qy)>=0?1:-1};
   }
-  /* Arrival needs a precise fix right at the destination, seen twice in a row (or once while stopped). */
-  if(accuracy<=60&&(dDest<=35||(nearEnd&&dDest<=80))){
-    arriveHits++;
-    if(arriveHits>=2||(speed!=null&&speed<1.5)){target=TOT;gpsNote('');return;}
-  }else arriveHits=0;
-  /* Off the road we're on: the driver waits. After a real detour (a minute away while moving,
-     or half a mile off) ask for a new road, drawn as a side road off the planned one. */
-  if(off>250&&dDest>400){
-    if(!offSince){offSince=now;departJ=target;trail=[];farHits=0;}
-    const lastT=trail[trail.length-1];
-    if(!lastT||hav(lastT,[lat,lon])>25){if(trail.length<3000)trail.push([lat,lon]);}
-    if(pc.seg>=0){
-      /* Back on the planned road further along? Close the side road right here, no internet needed. */
-      const m=nearest(mIx(),lat,lon,150);
-      if(m.off<40&&m.d/MI>trip.dets[pc.seg].from+.1){closeDetour(pc,m.d,[lat,lon]);return;}
-    }
-    farHits=off>800?farHits+1:0;
-    const due=(now-offSince>60000&&(speed==null||speed>3))||farHits>=2;
-    if(!rerouting)gpsNote(due&&now-lastReroute<120000?'Off the planned road':'Taking a little detour…');
-    if(due&&!rerouting&&now-lastReroute>=120000)reroute();
-    return;
-  }
-  if(offSince){offSince=0;trail=[];farHits=0;}
-  if(!rerouting)gpsNote('');
+  return best;
+}
+function advance(along,now){
   /* Never move backward, and ignore sudden jumps ahead unless the GPS keeps insisting. */
-  const along=Math.min(J,TOT-.012);
   if(along>target){
     const maxJump=((now-lastAccept)/1000*45+300)/MI;
     if(along-target<=maxJump||++jumpHits>=3){target=along;lastAccept=now;jumpHits=0;}
   }else jumpHits=0;
 }
-function closeDetour(pc,mainD,here){
-  const d=trip.dets[pc.seg],dep=Math.max(0,(departJ-pc.J0)*MI);
-  d.c=thinTo([...cutAt(d.c,d.cum,dep),...trail,here,pointAt(trip.c,trip.cum,mainD)],4000);
-  d.cum=cumOf(d.c);d.len=Math.max(.01,d.cum[d.cum.length-1]/MI);d.to=mainD/MI;
-  d.stops=d.stops.filter(s=>s.m*MI<=dep);
-  trip.dets=trip.dets.slice(0,pc.seg+1);
-  offSince=0;trail=[];farHits=0;
-  layoutTrip();
-  const nx=PIECES[PIECES.findIndex(p=>p.seg===pc.seg)+1];
-  if(nx){target=Math.max(target,nx.J0);lastAccept=Date.now();}
-  build();store.set('awty-trip',trip);gpsNote('');
-}
-/* Where does the new route join the planned road and stay on it? */
-function findRejoin(nc,ix,minD){
-  const offs=nc.map(p=>nearest(ix,p[0],p[1],120));
-  for(let j=0;j<nc.length;j++){
-    const o=offs[j];if(o.off>35||o.d<minD)continue;
-    let ok=true;const step=Math.max(1,Math.floor((nc.length-j)/25));
-    for(let k=j;k<nc.length;k+=step){if(offs[k].off>60||offs[k].d<o.d-60){ok=false;break;}}
-    if(ok)return {j,d:o.d};
+function onPos(p){
+  const {latitude:lat,longitude:lon,accuracy,speed}=p.coords;
+  if(!okLL(lat,lon)||!(accuracy<=150)||!trip)return; /* ignore rough fixes; car GPS is usually 5-20 m */
+  const now=Date.now();lastLoc=[lat,lon];lastFix=now;moving=(speed||0)>1.5;
+  const c=trip.c,cum=trip.cum,L=cum[cum.length-1];
+  let pr=lastProj==null?projS(c,cum,lat,lon,0,c.length):projS(c,cum,lat,lon,idxAt(cum,lastProj*MI-40000),idxAt(cum,lastProj*MI+40000)+1);
+  if(pr.off>16000)pr=projS(c,cum,lat,lon,0,c.length);
+  const a=pr.d/MI,o=pr.sgn*pr.off/MI;lastProj=a;curO=Math.abs(o);
+  /* Arrival needs a precise fix right at the destination, seen twice in a row (or once while stopped). */
+  const dDest=hav([lat,lon],trip.dest);
+  if(accuracy<=60&&(dDest<=35||(L-pr.d<=25&&dDest<=80))){
+    arriveHits++;
+    if(arriveHits>=2||(speed!=null&&speed<1.5)){if(curDet())endDetour(TOT,true);target=TOT;gpsNote('');return;}
+  }else arriveHits=0;
+  gpsNote('');
+  let det=curDet();
+  if(!det){
+    if(pr.off>250&&dDest>300){if(++offHits<2)return;det=startDetour(a,o,[lat,lon],now);}
+    else{offHits=0;advance(Math.min(a,TOT-.012),now);return;}
   }
-  return null;
+  trackDetour(det,a,o,[lat,lon],now);
 }
-async function reroute(){
-  if(rerouting||!lastLoc||!trip||mode!=='gps'||arrived)return;
-  rerouting=true;lastReroute=Date.now();
-  const gen=tripGen,here=lastLoc.slice(),depJ=offSince?departJ:target,pc=pieceAt(depJ);
-  gpsNote('Finding a new road…');
-  try{
-    const ll=(la,lo)=>lo.toFixed(6)+','+la.toFixed(6);
-    const r=await getJSON(`https://router.project-osrm.org/route/v1/driving/${ll(here[0],here[1])};${ll(trip.dest[0],trip.dest[1])}?overview=full&geometries=geojson`,{},20000);
-    if(gen!==tripGen||!trip)return;
-    const rt=r&&Array.isArray(r.routes)&&r.routes[0],gc=rt&&rt.geometry&&rt.geometry.coordinates;
-    if(!Array.isArray(gc)||gc.length<2||!fin(rt.duration,1,1e7)||!fin(rt.distance,1,1e8))throw new Error('no route');
-    const nc=gc.filter(q=>Array.isArray(q)&&okLL(q[1],q[0])).map(q=>[q[1],q[0]]);
-    if(nc.length<2)throw new Error('no route');
-    /* The side road starts where we left the planned road (or keeps the part of an earlier side road
-       already driven), then follows our detour and the new route until it rejoins the planned road. */
-    let anchor,prefix,idx=-1;
-    if(pc.seg===-1){anchor=Math.min(trip.total,pc.a+Math.max(0,depJ-pc.J0));prefix=[pointAt(trip.c,trip.cum,anchor*MI)];}
-    else{const d=trip.dets[pc.seg],dep=Math.max(0,(depJ-pc.J0)*MI);idx=pc.seg;anchor=d.from;prefix=cutAt(d.c,d.cum,dep);}
-    const rj=findRejoin(nc,mIx(),(anchor+.05)*MI);
-    const tail=rj?[...nc.slice(0,rj.j+1),pointAt(trip.c,trip.cum,rj.d)]:nc;
-    const dc=thinTo([...prefix,...trail,...tail],4000),dcum=cumOf(dc),dix=routeIndex(dc,dcum);
-    const hereD=nearest(dix,here[0],here[1],400).d;
-    const det={from:anchor,to:rj?rj.d/MI:null,c:dc,len:Math.max(.01,dcum[dcum.length-1]/MI),stops:[]};
-    if(idx>=0)trip.dets.splice(idx,trip.dets.length-idx,det);
-    else{trip.dets=trip.dets.filter(d=>d.from<anchor);trip.dets.push(det);}
-    trip.mps=Math.max(.5,Math.min(80,rt.distance/rt.duration));
-    layoutTrip();
-    const p=PIECES.find(q=>q.seg===trip.dets.indexOf(det));
-    target=Math.max(target,p.J0+hereD/MI);lastAccept=Date.now();
-    offSince=0;trail=[];farHits=0;
-    build();store.set('awty-trip',trip);
-    bannerUntil=Date.now()+9000;gpsNote('');speak("We're taking a different road! Hang on!");
-  }catch(e){
-    if(gen===tripGen){gpsNote('Off the planned road');lastReroute=Date.now()-60000;}
-  }finally{if(gen===tripGen)rerouting=false;}
+function setBanner(kick,text,icon,ms){banner={kick,text,icon,until:Date.now()+ms};hudKey='';}
+function startDetour(a,o,pt,now){
+  const from=Math.min(target,TOT);
+  const det={from,to:null,pts:[[from,0,from,0]],amax:Math.max(from,a),pits:[],ll:pt,onHits:0};
+  trip.dets.push(det);
+  if(trip.dets.length>8)trip.dets.splice(0,trip.dets.length-8);
+  offHits=0;still=null;
+  layoutTrip();build();store.set('awty-trip',trip);
+  setBanner('Detour!',"Ooh, a detour! Let's see where we go!",'sign',9000);speak("Ooh, a detour! Let's see where we go!");
+  return det;
+}
+/* Follow the detour: the side road goes out as far as we really are from the planned road (10 miles
+   reaches the edge of the screen), runs beside the road where we are along it, and creeps along the
+   edge when we are far out. */
+function trackDetour(det,a,o,pt,now){
+  if(!det.ll)det.ll=pt;
+  const moved=hav(det.ll,pt);
+  if(moved<15){
+    if(!still)still=now;
+    else if(now-still>120000&&!det.pitNow&&Math.abs(o)*MI>150){det.pits.push(det.pts.length-1);det.pitNow=true;hudKey='';store.set('awty-trip',trip);}
+  }else{still=null;if(det.pitNow){det.pitNow=false;hudKey='';}}
+  if(Math.abs(o)*MI<=60){
+    if(++det.onHits>=2){endDetour(a,false);return;}
+  }else det.onHits=0;
+  if(moved<40)return;
+  const prev=det.pts[det.pts.length-1],dd=prev[3]+moved/MI;
+  let ad;
+  if(Math.abs(o)>=EDGE){const da=Math.abs(a-prev[0]);ad=Math.min(det.amax+.05*TOT,Math.max(prev[2],a)+Math.max(0,moved/MI-da)*.15);}
+  else ad=Math.abs(prev[2]-prev[0])>.01?prev[2]+(a-prev[2])*.25:a;
+  det.pts.push([a,o,Math.max(0,Math.min(TOT,ad)),dd]);det.ll=pt;
+  if(det.pts.length>3000)det.pts.splice(1,1);
+  trip.stops.forEach(s=>{if(!s.seen&&Math.abs(o)<=1&&((prev[0]<s.m&&a>=s.m)||(prev[0]>s.m&&a<=s.m)))s.seen=true;});
+  if(Math.abs(o)<=1)target=Math.max(target,Math.min(a,TOT-.012));
+  det.amax=Math.max(det.amax,a);
+  const sig=skipSig();layoutTrip();
+  if(sig!==skipSig())build();else drawSides();
+}
+function endDetour(a,atDest){
+  const det=curDet();if(!det)return;
+  const to=atDest?TOT:Math.max(0,Math.min(a,TOT-.012)),last=det.pts[det.pts.length-1];
+  det.pts.push([to,0,to,last[3]]);det.to=to;det.onHits=0;det.pitNow=false;still=null;
+  if(to<target){target=to;}else target=Math.max(target,to);
+  mi=target;lastAccept=Date.now();
+  layoutTrip();build();store.set('awty-trip',trip);
+  if(!atDest){setBanner('Back on our road!',"We're back on our road! Let's keep going.",'home',7000);speak("We're back on our road!");}
 }
 
+/* ---------- drawing ---------- */
 function pathAt(P,fr){
   const {pts,cum,L}=P,d=Math.max(0,Math.min(1,fr))*L;
   let lo=0,hi=cum.length-1;
@@ -754,10 +715,40 @@ function pathAt(P,fr){
   return {x:a[0]+(b[0]-a[0])*u,y:a[1]+(b[1]-a[1])*u,dx:p1[0]-p0[0],dy:p1[1]-p0[1]};
 }
 function mkPath(pts){const cum=[0];for(let i=1;i<pts.length;i++)cum[i]=cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);return {pts,cum,L:cum[cum.length-1]||1};}
-function posAt(J){
-  const p=pieceAt(Math.max(0,Math.min(J,TOT)));
-  if(p.seg===-1)return pathAt(G.main,(p.a+(J-p.J0))/trip.total);
-  return pathAt(G.br[p.seg],(J-p.J0)/trip.dets[p.seg].len);
+/* A detour sample (along, signed offset, drawn-along, driven) on screen. Left of travel is screen left
+   when the road climbs the screen, and up when it runs across. */
+function sideXY(q){
+  const P=pathAt(G.main,q[2]/TOT),dir=q[1]>=0?-1:1,f=Math.min(1,Math.abs(q[1])/EDGE),M=G.M;
+  const wig=f>.9?5*Math.sin(q[3]*Math.PI*2/.6)*(f-.9)/.1:0;
+  if(G.tall){const room=dir>0?G.W-M-P.x:P.x-M;return [P.x+dir*Math.max(0,room)*f+wig,P.y];}
+  const room=dir>0?G.H-M-P.y:P.y-M;return [P.x,P.y+dir*Math.max(0,room)*f+wig];
+}
+/* Where we will probably meet the planned road again, once we are clearly heading back to it. */
+function predictRejoin(det){
+  const pts=det.pts,n=pts.length;if(n<4)return null;
+  const now=pts[n-1];let j=n-1;
+  while(j>0&&now[3]-pts[j][3]<.5)j--;
+  const back=pts[j],o0=Math.abs(back[1]),o1=Math.abs(now[1]);
+  if(now[3]-back[3]<.3||o0-o1<.15||o1<.05)return null;
+  const slope=(now[0]-back[0])/(o0-o1);
+  return Math.max(0,Math.min(TOT,Math.max(now[0]-3,Math.min(now[0]+15,now[0]+slope*o1))));
+}
+function drawSides(){
+  const g=$('sides');if(!g||!G)return;
+  let h='';const rw=G.rw*.85;
+  trip.dets.forEach(det=>{
+    const xy=det.pts.map(sideXY);G.lastSide=xy;
+    if(xy.length<2)return;
+    const d='M'+xy.map(q=>f1(q[0])+' '+f1(q[1])).join('L');
+    h+=`<path class="re" d="${d}" stroke-width="${f1(rw+6)}"/><path class="rd side" d="${d}" stroke-width="${f1(rw)}"/><path class="tr" d="${d}" stroke-width="${f1(rw*.42)}"/>`;
+    if(det.to==null){
+      const pr=predictRejoin(det);
+      if(pr!=null){const A=xy[xy.length-1],B=pathAt(G.main,pr/TOT);h+=`<path class="guess" d="M${f1(A[0])} ${f1(A[1])}Q${f1(G.tall?A[0]:(A[0]+B.x)/2)} ${f1(G.tall?(A[1]+B.y)/2:A[1])} ${f1(B.x)} ${f1(B.y)}"/>`;}
+    }
+    det.pits.forEach(i=>{const q=xy[Math.min(i,xy.length-1)],r=G.r*.8,k=(r/24*.92).toFixed(3);
+      h+=`<g transform="translate(${f1(q[0])},${f1(q[1]-r-8)})"><circle class="ring" r="${f1(r+4)}"/><circle class="face" r="${f1(r)}"/><use href="#i-gas" transform="scale(${k})"/></g>`;});
+  });
+  g.innerHTML=h; /* numbers only */
 }
 function build(){
   const W=sc.clientWidth,H=sc.clientHeight;
@@ -772,10 +763,9 @@ function build(){
     else{const A=H*.12;x=mx+t*(W-2*mx);y=H*.58+A*Math.sin(Math.PI*2*1.5*t+.4);}
     pts.push([x,y]);
   }
-  G={W,H,tall,r,R,rw,main:mkPath(pts),br:[]};
-  const mainAt=m=>pathAt(G.main,m/trip.total);
-  /* Planned-road badges (stops a detour skips stay, faded). */
-  const drawn=[ST[0],...trip.stops,ST[ST.length-1]];
+  G={W,H,tall,r,R,rw,M:22,main:mkPath(pts)};
+  const mainAt=m=>pathAt(G.main,m/TOT);
+  const drawn=[ST[0],...trip.stops.filter(s=>s.m<TOT),ST[ST.length-1]];
   let prevSide=0,prevY=-1e9,prevX=-1e9,flip=1;
   const B=drawn.map((st,i)=>{
     const last=i===drawn.length-1,p=mainAt(st.m),rad=last?R:r;
@@ -789,39 +779,12 @@ function build(){
       if(Math.abs(p.x-prevX)<2*r+16)flip=-flip;else flip=i%2?1:-1;
       prevX=p.x;cx=p.x;cy=p.y+flip*(r+30);lx=cx;ly=flip<0?cy-r-10:cy+r+20;
     }
-    return {st,p,cx,cy,lx,ly,anc,rad,lab:!tall||last};
+    const name=st.n.length>14?st.n.slice(0,13).trim()+'…':st.n,w=name.length*7.6;
+    if(!tall&&!last&&(ly>H-6||ly<16)){ly=cy+5;if(cx+rad+10+w<W-8){lx=cx+rad+8;anc='start';}else{lx=cx-rad-8;anc='end';}}
+    if(anc==='middle')lx=Math.max(12+w/2,Math.min(W-12-w/2,lx));
+    return {st,p,cx,cy,lx,ly,anc,rad,name,w,lab:!tall||last};
   });
-  /* Side roads for detours: a squiggle bulging toward the open side, from where we left the
-     planned road to where we rejoin it (or to the destination). */
-  trip.dets.forEach((d,i)=>{
-    const A=mainAt(d.from),Bp=mainAt(d.to==null?trip.total:d.to),mid=mainAt((d.from+(d.to==null?trip.total:d.to))/2);
-    const y0=Math.min(A.y,Bp.y)-r,y1=Math.max(A.y,Bp.y)+r,x0=Math.min(A.x,Bp.x)-r,x1=Math.max(A.x,Bp.x)+r;
-    const crowd=sd=>B.filter(b=>tall?(b.cy>y0&&b.cy<y1&&Math.sign(b.cx-mid.x)===sd):(b.cx>x0&&b.cx<x1&&Math.sign(b.cy-mid.y)===sd)).length;
-    const room=sd=>tall?(sd>0?W-mid.x:mid.x):(sd>0?H-mid.y:mid.y-hz*.6);
-    const side=room(1)-70*crowd(1)>=room(-1)-70*crowd(-1)?1:-1;
-    const bul=Math.max(48,Math.min(tall?120:105,room(side)*.55)),nx=tall?side:0,ny=tall?0:side;
-    const P1=[A.x+nx*bul*1.35,A.y+ny*bul*1.35],P2=[Bp.x+nx*bul*1.35,Bp.y+ny*bul*1.35],bp=[];
-    for(let k=0;k<=140;k++){
-      const t=k/140,u=1-t,x=u*u*u*A.x+3*u*u*t*P1[0]+3*u*t*t*P2[0]+t*t*t*Bp.x,y=u*u*u*A.y+3*u*u*t*P1[1]+3*u*t*t*P2[1]+t*t*t*Bp.y;
-      bp.push([x,y]);
-    }
-    const sq=bp.map((q,k)=>{
-      const a=bp[Math.max(0,k-1)],b=bp[Math.min(bp.length-1,k+1)],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,t=k/140,w=7*Math.sin(Math.PI*2*2.5*t)*Math.sin(Math.PI*t);
-      return [Math.max(8,Math.min(W-8,q[0]-dy/L*w)),Math.max(hz*.5,Math.min(H-8,q[1]+dx/L*w))];
-    });
-    G.br[i]={...mkPath(sq),nx,ny};
-  });
-  /* Side-road badges sit on the outer side of their road. */
-  trip.dets.forEach((d,i)=>{const br=G.br[i];d.stops.forEach(st=>{
-    const p=pathAt(br,st.m/d.len),cx=Math.max(r+6,Math.min(W-r-6,p.x+br.nx*(r+28))),cy=Math.max(r+6,Math.min(H-r-6,p.y+br.ny*(r+28)));
-    B.push({st,p,cx,cy,lx:cx,ly:br.ny<0?cy-r-10:cy+r+20,anc:'middle',rad:r,lab:!tall});
-  });});
-  B.forEach(b=>{
-    b.name=b.st.n.length>14?b.st.n.slice(0,13).trim()+'…':b.st.n;b.w=b.name.length*7.6;
-    if(!tall&&b.st!==ST[ST.length-1]&&(b.ly>H-6||b.ly<16)){b.ly=b.cy+5;if(b.cx+b.rad+10+b.w<W-8){b.lx=b.cx+b.rad+8;b.anc='start';}else{b.lx=b.cx-b.rad-8;b.anc='end';}}
-    if(b.anc==='middle')b.lx=Math.max(12+b.w/2,Math.min(W-12-b.w/2,b.lx));
-  });
-  const rand=rng(4242+drawn.length*97+Math.round(trip.total));
+  const rand=rng(4242+drawn.length*97+Math.round(TOT));
   let h=`<rect width="${W}" height="${H}" fill="url(#gsky)"/>`;
   for(let i=0;i<22;i++)h+=`<circle class="sk" cx="${f1(rand()*W)}" cy="${f1(8+rand()*hz*.85)}" r="${f1(.7+rand()*1.1)}"/>`;
   const sunX=W-44,sunY=40;
@@ -835,8 +798,7 @@ function build(){
     for(let x=0;x<=W+16;x+=16)d+=`L${x} ${f1(y0+a*Math.sin(x*fq+k*1.7))}`;
     h+=`<path d="${d}L${W+16} ${H}Z" class="hl${k+1}"/>`;
   });
-  const roads=[G.main,...G.br].flatMap(P=>P.pts.filter((_,k)=>k%3===0));
-  const nearRoad=(x,y,m)=>roads.some(q=>Math.hypot(q[0]-x,q[1]-y)<m);
+  const nearRoad=(x,y,m)=>pts.some(q=>Math.hypot(q[0]-x,q[1]-y)<m);
   const trees=[];
   for(let n=0;n<90&&trees.length<14;n++){
     const x=10+rand()*(W-20),y=hz+26+rand()*(H-hz-30),ts=(.8+rand()*.4)*Math.min(1.25,Math.max(.85,Math.min(W,H)/440));
@@ -849,9 +811,8 @@ function build(){
   }
   trees.sort((a,b)=>a[1]-b[1]).forEach(t=>{h+=`<use href="#${t[3]}" transform="translate(${f1(t[0])},${f1(t[1])}) scale(${t[2].toFixed(2)})"/>`;});
   B.forEach(b=>{h+=`<line class="post${b.st.skip?' skip':''}" x1="${f1(b.p.x)}" y1="${f1(b.p.y)}" x2="${f1(b.cx)}" y2="${f1(b.cy)}"/>`;});
-  const road=(P,w,id,cls)=>{const d='M'+P.pts.map(q=>f1(q[0])+' '+f1(q[1])).join('L');return `<path class="re" d="${d}" stroke-width="${f1(w+6)}"/><path class="rd${cls}" d="${d}" stroke-width="${f1(w)}"/><path class="rc" d="${d}"/><path id="${id}" class="tr" d="${d}" stroke-width="${f1(w*.42)}" stroke-dasharray="0 ${f1(P.L+20)}"/>`;};
-  h+=road(G.main,rw,'trail','');
-  G.br.forEach((P,i)=>{h+=road(P,rw*.85,'trailb'+i,' side');});
+  const d='M'+pts.map(q=>f1(q[0])+' '+f1(q[1])).join('L');
+  h+=`<path class="re" d="${d}" stroke-width="${f1(rw+6)}"/><path class="rd" d="${d}" stroke-width="${f1(rw)}"/><path class="rc" d="${d}"/><path id="trail" class="tr" d="${d}" stroke-width="${f1(rw*.42)}" stroke-dasharray="0 ${f1(G.main.L+20)}"/><g id="sides"></g>`;
   B.forEach((b,i)=>{
     const k=(b.rad/24*.92).toFixed(3),sk=(b.rad/24*.95).toFixed(3),mid=b.st!==ST[0]&&b.st!==ST[ST.length-1];
     h+=`<g transform="translate(${f1(b.cx)},${f1(b.cy)})"><g class="bd${b.st.skip?' skip':''}" id="bd${i}"><circle class="ring" r="${f1(b.rad+4)}"/><circle class="face" r="${f1(b.rad)}"/><use href="#i-${KINDS.has(b.st.k)?b.st.k:'town'}" transform="translate(0,${f1(b.rad*.06)}) scale(${k})"/>${mid?`<use class="star" href="#star" transform="translate(${f1(b.rad*.8)},${f1(-b.rad*.8)}) scale(${sk})"/>`:''}</g></g>`;
@@ -861,31 +822,53 @@ function build(){
   sc.innerHTML=h; /* built only from numbers and fixed names; place names are added below as plain text */
   B.forEach((b,i)=>{if(b.lab)$('lb'+i).textContent=b.name;});
   G.S=tall?Math.min(1.15,Math.max(.85,W/380)):Math.min(1.3,Math.max(.9,H/440));
-  G.tv=$('tv');G.trail=$('trail');G.btr=G.br.map((_,i)=>$('trailb'+i));
+  G.tv=$('tv');G.trail=$('trail');
   const at=new Map();B.forEach((b,i)=>at.set(b.st,i));
   G.bd=ST.map(st=>$('bd'+at.get(st)));G.cls=ST.map(()=>'');
-  const p=posAt(mi);sx=p.dx<-.01?-1:1;hudKey='';
+  drawSides();
+  const p=carPose(1);sx=p.dx<-.01?-1:1;hudKey='';
   update(p);
 }
-/* Paint the road already driven: planned-road stretches up to now, and each side road. */
+/* The car: on the planned road at our progress, or at the end of the side road during a detour. */
+function carPose(dt){
+  const det=curDet();
+  let tx,ty,dx,dy;
+  if(det&&G.lastSide&&G.lastSide.length){
+    const xy=G.lastSide,A=xy[xy.length-1],P=xy[Math.max(0,xy.length-3)];
+    tx=A[0];ty=A[1];dx=A[0]-P[0];dy=A[1]-P[1];
+    if(Math.hypot(dx,dy)<1){const q=pathAt(G.main,det.from/TOT);dx=q.dx;dy=q.dy;}
+  }else{const q=pathAt(G.main,mi/TOT);tx=q.x;ty=q.y;dx=q.dx;dy=q.dy;}
+  if(!G.car||dt>=1)G.car={x:tx,y:ty};
+  else{const k=Math.min(1,dt*3);G.car.x+=(tx-G.car.x)*k;G.car.y+=(ty-G.car.y)*k;}
+  return {x:G.car.x,y:G.car.y,dx,dy};
+}
+/* Paint the planned road already driven (not the stretches a detour skipped). */
 function paintTrail(){
-  const L=G.main.L,iv=[];
-  PIECES.forEach(p=>{if(p.seg===-1&&mi>p.J0){const e=Math.min(p.b,p.a+(mi-p.J0));if(e>p.a)iv.push([p.a/trip.total*L,e/trip.total*L]);}});
-  const arr=[];let cur=0;
-  iv.forEach(([s,e],k)=>{if(k===0){if(s>0)arr.push(0,s);}else arr.push(Math.max(0,s-cur));arr.push(e-s);cur=e;});
+  const L=G.main.L,iv=[];let cur=0,open=true;
+  for(const d of trip.dets){
+    if(d.from>cur)iv.push([cur,d.from]);
+    if(d.to==null){open=false;break;}
+    cur=d.to;
+  }
+  if(open&&mi>cur)iv.push([cur,mi]);
+  const arr=[];let last=0;
+  iv.forEach(([s,e],k)=>{s=s/TOT*L;e=e/TOT*L;if(k===0){if(s>0)arr.push(0,s);}else arr.push(Math.max(0,s-last));arr.push(Math.max(0,e-s));last=e;});
   arr.push(L+20);if(arr.length%2)arr.push(0);
   G.trail.setAttribute('stroke-dasharray',iv.length?arr.map(f1).join(' '):`0 ${f1(L+20)}`);
-  PIECES.forEach(p=>{if(p.seg>=0&&G.btr[p.seg]){const P=G.br[p.seg],f=Math.max(0,Math.min(1,(mi-p.J0)/trip.dets[p.seg].len));G.btr[p.seg].setAttribute('stroke-dasharray',`${f1(f*P.L)} ${f1(P.L+20)}`);}});
 }
 new ResizeObserver(()=>build()).observe(sc);
 
-function nextIdx(){for(let i=1;i<ST.length;i++)if(ST[i].J>mi+.001)return i;return -1;}
-function lookIdx(){for(let i=1;i<ST.length-1;i++){const g=ST[i].J-mi;if(g<=ST[i].wb&&g>-ST[i].wa)return i;}return -1;}
+const doneAt=(st,i)=>i===0||st.seen||mi>=st.J-.001;
+function nextIdx(){for(let i=1;i<ST.length;i++)if(!doneAt(ST[i],i))return i;return -1;}
+function lookIdx(){
+  const det=curDet();if(det&&curO>.3)return -1;
+  for(let i=1;i<ST.length-1;i++){if(ST[i].seen)continue;const g=ST[i].J-mi;if(g<=ST[i].wb&&g>-ST[i].wa)return i;}return -1;
+}
 function fmtMi(v){return v<10?v.toFixed(1):String(Math.round(v));}
 
 function update(p){
   if(!G||!G.tv)return;
-  const LAST=ST.length-1;p=p||posAt(mi);
+  const LAST=ST.length-1,det=curDet();
   let a=Math.atan2(p.dy,Math.abs(p.dx)||1e-6)*180/Math.PI;a=Math.max(-28,Math.min(28,a));
   G.tv.setAttribute('transform',`translate(${f1(p.x)},${f1(p.y)}) scale(${(sx*G.S).toFixed(3)},${G.S.toFixed(3)}) rotate(${f1(a)})`);
   paintTrail();
@@ -893,24 +876,27 @@ function update(p){
   const nx=nextIdx(),lk=lookIdx();
   ST.forEach((st,i)=>{
     let c='bd';
-    if(i===0||mi>=st.J-.001)c+=' done';else if(i===nx)c+=' next';
+    if(doneAt(st,i))c+=' done';else if(i===nx)c+=' next';
     if(i===lk)c+=' near';
     if(G.cls[i]!==c&&G.bd[i]){G.bd[i].setAttribute('class',c);G.cls[i]=c;}
   });
-  const left=Math.max(0,TOT-mi),secs=left*MI/trip.mps,mins=Math.ceil(secs/60),ban=Date.now()<bannerUntil;
-  const key=[nx,lk,nx>0?fmtMi(ST[nx].J-mi):0,mins,arrived,ban].join('|');
+  const left=Math.max(0,TOT-mi+(det?curO:0)),secs=left*MI/trip.mps,mins=Math.ceil(secs/60);
+  const ban=banner&&Date.now()<banner.until?banner:null,pit=det&&det.pitNow;
+  const key=[nx,lk,nx>0?fmtMi(ST[nx].J-mi):0,mins,arrived,ban&&ban.kick,pit].join('|');
   if(key===hudKey)return;
   hudKey=key;
-  $('stars').textContent=ST.filter((s,i)=>i>0&&i<LAST&&mi>=s.J-.001).length+' of '+(ST.length-2);
+  $('stars').textContent=ST.filter((s,i)=>i>0&&i<LAST&&doneAt(s,i)).length+' of '+(ST.length-2);
   $('eta').textContent=arrived?'Here!':fmtDur(secs);
   const c=Math.round(mins/22*2)/2;
   $('toons').textContent=arrived?'':c<=.5?'about half a cartoon':'about '+(c%1?(Math.floor(c)+'½'):c)+' cartoon'+(c>1?'s':'');
-  const foot=$('foot');
-  if(ban&&!arrived){foot.className='foot look';$('footKick').textContent='New road!';$('footName').textContent="We're taking a different road. Hang on!";$('footDist').textContent='';$('footIcon').setAttribute('href','#i-sign');}
-  else if(arrived){foot.className='foot look';$('footKick').textContent='You did it!';$('footName').textContent='We made it to '+trip.to;$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
-  else if(lk>=0){foot.className='foot look';$('footKick').textContent='Look out your window!';$('footName').textContent=ST[lk].look;$('footDist').textContent=ST[lk].J-mi>=.05?fmtMi(ST[lk].J-mi)+' mi':'';$('footIcon').setAttribute('href','#i-'+ST[lk].k);}
-  else if(nx===LAST&&TOT-mi<=.3&&TOT>1){foot.className='foot look';$('footKick').textContent='Almost there!';$('footName').textContent='Look for '+trip.to+'!';$('footDist').textContent='';$('footIcon').setAttribute('href','#i-goal');}
-  else if(nx>0){foot.className='foot';$('footKick').textContent=nx===LAST?'Last stop':'Next stop';$('footName').textContent=ST[nx].n;$('footDist').textContent=fmtMi(ST[nx].J-mi)+' mi';$('footIcon').setAttribute('href','#i-'+ST[nx].k);}
+  const foot=$('foot'),set=(cls,kick,name,dist,icon)=>{foot.className=cls;$('footKick').textContent=kick;$('footName').textContent=name;$('footDist').textContent=dist;$('footIcon').setAttribute('href','#i-'+icon);};
+  if(arrived)set('foot look','You did it!','We made it to '+trip.to,'','goal');
+  else if(ban)set('foot look',ban.kick,ban.text,'',ban.icon);
+  else if(pit)set('foot look','Pit stop!','Time for a quick break.','','gas');
+  else if(lk>=0)set('foot look','Look out your window!',ST[lk].look,ST[lk].J-mi>=.05?fmtMi(ST[lk].J-mi)+' mi':'',ST[lk].k);
+  else if(nx===LAST&&TOT-mi<=.3&&TOT>1&&!det)set('foot look','Almost there!','Look for '+trip.to+'!','','goal');
+  else if(det)set('foot','On a detour','We will find our road again!','','sign');
+  else if(nx>0)set('foot',nx===LAST?'Last stop':'Next stop',ST[nx].n,fmtMi(ST[nx].J-mi)+' mi',ST[nx].k);
 }
 
 function speak(text){
@@ -921,7 +907,7 @@ function events(){
   const lk=lookIdx();
   if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak('Look out your window! '+ST[lk].look);}
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
-  if(!trip.almost&&!arrived&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
+  if(!trip.almost&&!arrived&&!curDet()&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
   if(!arrived&&mi>=TOT-.001){
     arrived=trip.arrived=true;playing=false;$('arrive').hidden=false;confetti();speak(`We made it to ${trip.to}!`);store.set('awty-trip',trip);
   }
@@ -937,10 +923,10 @@ function frame(t){
   if(!$('kids').hidden&&G&&G.tv&&trip){
     if(mode==='fake'&&playing)mi=Math.min(TOT,mi+TOT/FAKE[fspd]*dt);
     if(mode==='gps'){mi+=(target-mi)*Math.min(1,dt*1.2);if(Math.abs(target-mi)<.002)mi=target;}
-    const p=posAt(mi),want=p.dx<-.01?-1:p.dx>.01?1:Math.sign(sx)||1;
+    const p=carPose(dt),want=p.dx<-.01?-1:p.dx>.01?1:Math.sign(sx)||1;
     sx+=(want-sx)*Math.min(1,dt*9);if(Math.abs(sx)<.08)sx=.08*want;
     update(p);events();
-    if(t-saveT>4000){saveT=t;trip.mi=mi;store.set('awty-trip',trip);}
+    if(t-saveT>4000){saveT=t;trip.mi=target;store.set('awty-trip',trip);}
   }
   requestAnimationFrame(frame);
 }
@@ -951,8 +937,7 @@ let holdT=null;
 const gear=$('gear');
 const openMenu=()=>{gear.classList.remove('holding');$('menu').hidden=false;$('sound').checked=sound;$('fakeCtl').hidden=mode!=='fake';
   $('menuInfo').textContent=(mode==='fake'?'Pretend drive':'Following GPS')+` · ${fmtMi(mi)} of ${Math.round(TOT)} miles`;
-  document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===fspd)));
-  $('rerouteBtn').hidden=mode!=='gps'||arrived;};
+  document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===fspd)));};
 gear.addEventListener('pointerdown',e=>{e.preventDefault();try{gear.setPointerCapture(e.pointerId);}catch(x){}gear.classList.add('holding');holdT=setTimeout(openMenu,900);});
 ['pointerup','pointercancel'].forEach(ev=>gear.addEventListener(ev,()=>{clearTimeout(holdT);gear.classList.remove('holding');}));
 gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMenu();}});
@@ -960,9 +945,8 @@ gear.addEventListener('contextmenu',e=>e.preventDefault());
 $('closeMenu').addEventListener('click',()=>{$('menu').hidden=true;});
 $('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound)try{speechSynthesis.cancel();}catch(x){}});
 document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.addEventListener('click',()=>{fspd=+b.dataset.s;document.querySelectorAll('#fakeCtl .seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(!arrived)playing=true;}));
-$('rerouteBtn').addEventListener('click',()=>{$('menu').hidden=true;if(mode==='gps'&&!arrived){offSince=0;trail=[];lastReroute=0;reroute();}});
 $('hereBtn').addEventListener('click',()=>{$('menu').hidden=true;if(!arrived){target=TOT;mi=TOT;}});
-$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;});trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
+$('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
 $('endBtn').addEventListener('click',()=>{try{localStorage.removeItem('awty-trip');}catch(e){}tripGen++;trip=null;exitKids();$('preview').hidden=true;});
 
 /* ---------- resume ---------- */
