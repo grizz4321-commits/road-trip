@@ -52,10 +52,10 @@ const SPOT={
   burger:{k:'food',s:4.5,w:.3,t:n=>n.length<=14?n:'Burgers',look:(n,s)=>`Look for ${n}${s}! Can you see the sign?`},
   fire:{s:5.5,w:.3,t:()=>'Fire station',look:s=>`Fire station${s}! Can you see a fire truck?`},
   forest:{k:'park',s:6,w:.5,t:n=>n.length<=16?n:'Big forest',look:n=>`We're driving through ${n}! Look at all the trees!`},
-  flats:{k:'field',s:7,w:.4,t:n=>n||'The Flats',look:()=>"Look how flat it is! The fields go on and on. How far can you see?"},
+  flats:{k:'field',s:7,w:.6,t:n=>n||'The Flats',look:()=>"Look how flat it is! The fields go on and on. How far can you see?"},
   valley:{k:'peak',s:6,w:.5,t:()=>'Big hill',look:()=>'Down, down, down the big hill! Can you feel it in your tummy?'}
 };
-const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'bridge',canal:'bridge',creek:'bridge',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
+const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
   trainup:'train',traindown:'train',station:'train',radio:'tower',donut:'treat',icecream:'treat',burger:'treat',flats:'scenery',valley:'scenery',forest:'scenery'};
 const grp=x=>GROUP[x.sub]||x.sub;
 const sideWord=v=>v>0?' on the left':v<0?' on the right':'';
@@ -109,7 +109,7 @@ async function tileSource(ix,acc){
   if(near.length>450){z=13;near=MVT.tilesNear(c,cum,13,250,4000);}
   if(near.length>450)near=near.filter((t,i)=>i%Math.ceil(near.length/450)===0);
   const wz=total>300000?10:11,wide=MVT.tilesNear(c,cum,wz,6000,400);
-  const T={z,ww:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),park:[],air:[],peak:[],wname:[]};
+  const T={z,ww:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
   const inTile=(tl,lat,lon)=>{const x=MVT.lon2x(lon,tl.z)-tl.x,y=MVT.lat2y(lat,tl.z)-tl.y;return x>=0&&x<1&&y>=0&&y<1;};
   const nm=p=>str(p['name:en'],80)||str(p.name,80);
   const addPlace=(p,ll,src)=>{
@@ -162,6 +162,8 @@ async function tileSource(ix,acc){
       }
     }
     if(lc.length)T.lc.set(tl.x+'/'+tl.y,lc);
+    /* Building outlines tell towns from open country far better than land-use maps do here. */
+    for(const f of L.building||[]){const q=f.g[0]&&f.g[0][0];if(!q||q[0]<0||q[1]<0||q[0]>=f.e||q[1]>=f.e)continue;const ll=MVT.toLL(tl.z,tl.x,tl.y,f.e)(q),k=Math.floor(ll[0]*500)+','+Math.floor(ll[1]*500);T.bld.set(k,(T.bld.get(k)||0)+1);}
   };
   const wide1=(tl,L)=>{
     for(const f of L.place||[])addPlace(f.p,MVT.toLL(tl.z,tl.x,tl.y,f.e)(f.g[0][0]),'wide');
@@ -170,7 +172,7 @@ async function tileSource(ix,acc){
     for(const f of L.water_name||[]){const name=nm(f.p);if(name&&f.p.class==='lake')T.wname.push({name,ll:MVT.toLL(tl.z,tl.x,tl.y,f.e)(f.g[0][0])});}
   };
   const [rn,rw]=await Promise.all([
-    MVT.fetchTiles(near,['waterway','water','transportation','poi','place','landcover','landuse','park'],near1,{par:8}),
+    MVT.fetchTiles(near,['waterway','water','transportation','poi','place','landcover','landuse','park','building'],near1,{par:8}),
     MVT.fetchTiles(wide,['place','aerodrome_label','mountain_peak','water_name'],wide1,{par:4})
   ]);
   T.stat={near:near.length,ok:rn.ok,bad:rn.bad,wide:wide.length,wok:rw.ok,z};
@@ -191,7 +193,11 @@ function landAlong(ix,T){
       if(f.kind==='park'){if(f.name)park=f.name;continue;}
       if(f.kind==='built'||!kind)kind=f.kind;
     }
-    out.push({d,kind,park});
+    /* Lots of buildings nearby means town, whatever the land-use map says. */
+    let nb=0;const a=Math.floor(p[0]*500),b=Math.floor(p[1]*500);
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)nb+=T.bld.get((a+i)+','+(b+j))||0;
+    if(nb>=30)kind='built';
+    out.push({d,kind,park,nb});
   }
   return out;
 }
@@ -463,8 +469,8 @@ function sceneryCands(ix,land,elev){
       const rise=Math.min(before.length?Math.max(...before)-hi:0,after.length?Math.max(...after)-hi:0);
       const valley=rise>=20,long=len>=4000&&range>=60;
       if(open>=.6&&built<=.25&&(valley||long)){
-        const d=k*100+Math.min(1000,len*.3);
-        out.push(mk('flats','',d,{prec:true,bonus:Math.min(1.5,len/4000)+(valley?Math.min(1,rise/60):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, valley rise ${Math.round(rise)}m`}));
+        const d=k*100+len/2;
+        out.push(mk('flats','The Flats',d,{prec:true,bonus:Math.min(1,len/5000)+(valley?Math.min(1.5,rise/40):0),...at(d),r:Math.max(800,len/2),why:`flat ${(len/1000).toFixed(1)} km, ${Math.round(open*100)}% open, ${Math.round(built*100)}% built, valley rise ${Math.round(rise)}m`}));
       }
       k=j+1;
     }else k++;
@@ -517,7 +523,7 @@ function chooseStops(cands,total,durS,customs,adj){
     let best=null,bv=-1e9;
     for(const x of pool){
       if(x.used||x.score<floor)continue;
-      let v=x.score-1.6*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
+      let v=x.score-(x.score>=9?.8:1.6)*(count[grp(x)]||0)-4*(names[norm(x.full)]||0),ok=true;
       for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=3*(1-dd/gap);}
       if(ok&&v>bv){bv=v;best=x;}
     }
@@ -544,9 +550,10 @@ async function findStops(ix,durS,opts={}){
       const cn=list.find(x=>x.sub==='corner'&&Math.abs(x.d-l.d)<400);if(cn&&!cn.lit){cn.lit=true;cn.s+=3;cn.d=l.d;cn.why+=', stoplight';cn.look=`Here comes ${cn.full}! Watch the traffic light. Is it red or green?`;}
     }
     /* The first crossroads with a stoplight gets the fun name. */
-    {const lit=list.filter(x=>x.sub==='corner'&&x.lit).sort((a,b)=>a.d-b.d)[0];if(lit)lit.n='Crazy Corner';}
     list.forEach(x=>{if(opts.nick){const n=opts.nick(x);if(n){x.n=n.t;x.boost=2;if(n.look)x.look=n.look;}}});
     const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix.total,durS,customs,adj);
+    /* The first crossroads with a stoplight on the list gets the fun name. */
+    const lit=picked.find(x=>x.sub==='corner'&&x.lit&&!x.boost);if(lit)lit.n='Crazy Corner';
     return {stops:picked.map(asStop),ideas:ideas.map(asStop),lights:detail.lights.map(l=>l.d/MI),status:{...st},pool,acc};
   };
   const push=()=>{try{onUpdate(run());}catch(e){}};
