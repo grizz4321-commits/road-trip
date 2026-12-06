@@ -594,7 +594,10 @@ function chooseStops(cands,ix,durS,customs,adj,every,land){
   const total=ix.total,mins=durS/60,N=Math.max(mins<8?2:Math.max(3,Math.min(12,Math.round(mins/10))),Math.floor(total/every));
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
   const gap=Math.min(every,Math.max(1500,total/(N+1)*.5)),minSep=Math.min(every*.4,Math.max(700,total/Math.max(60,durS)*45)),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
-  const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
+  let pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
+  /* House rule: if there's a Tim Hortons anywhere on the trip, leave Dunkin' off entirely. */
+  const isTims=x=>x.sub==='donut'&&/tim horton/i.test(x.full),isDunkin=x=>x.sub==='donut'&&/dunkin/i.test(x.full);
+  if(pool.some(isTims))pool=pool.filter(x=>!isDunkin(x));
   /* A bar for what's worth pointing out. Quiet roads get a lower bar for a few more,
      so a short drive through farm country still has something to look for. */
   const want=Math.min(N,Math.max(3,Math.ceil(mins/20))),picked=[...customs],count={},names={};
