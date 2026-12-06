@@ -96,6 +96,11 @@
       <button type="button" class="trv" data-t="dino" aria-pressed="false"><svg viewBox="-31 -40 62 56" aria-hidden="true"><use href="#t-dino"/></svg>Dino</button>
     </div>
   </section>
+  <section class="card">
+    <h2>Things to spot</h2>
+    <label class="field every" for="every">At least one stop every<span class="row"><input id="every" type="number" inputmode="decimal" min="1" max="20" step="any" value="5" aria-describedby="everyHelp"> miles</span></label>
+    <p class="meta mt0" id="everyHelp">Any number from 1 to 20. There can be more stops than this, never fewer. Where there's nothing to spot, the kids get a spotting game instead.</p>
+  </section>
   <section class="card" id="voiceCard" hidden>
     <h2>Pick a voice</h2>
     <label class="field" for="voiceSel">Voice<select id="voiceSel"></select></label>
@@ -182,9 +187,9 @@
   </div>
 </section>
 
-<script src="geo.js?v=4"></script>
-<script src="mvt.js?v=4"></script>
-<script src="finder.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="geo.js?v=5"></script>
+<script src="mvt.js?v=5"></script>
+<script src="finder.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

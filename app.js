@@ -10,6 +10,8 @@ if(window.top!==window.self){
 const $=id=>document.getElementById(id);
 const f1=n=>n.toFixed(1);
 const rng=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/2147483647;};
+/* Most stops one trip can hold (a stop every mile on a long drive). */
+const MAXS=150;
 const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star','gas','signal','donut','ice','fire','field']);
 const DRIVERS=['pup','kitty','dino'];
 const MAXPTS=20000;
@@ -23,7 +25,7 @@ function cleanPlace(p){
 function thinTo(c,max){if(c.length<=max)return c;const step=c.length/max,out=[];for(let i=0;i<max;i++)out.push(c[Math.floor(i*step)]);out.push(c[c.length-1]);return out;}
 const thin=c=>thinTo(c,MAXPTS);
 function cleanStops(list,max){
-  return (Array.isArray(list)?list:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,max)).slice(0,20)
+  return (Array.isArray(list)?list:[]).filter(x=>x&&KINDS.has(x.k)&&fin(x.m,0,max)).slice(0,MAXS)
     .map(x=>({n:str(x.n,40)||'Stop',full:str(x.full,80),k:x.k,m:x.m,look:str(x.look,160)||'Look out your window!',w:fin(x.w,.05,3)?x.w:.5,c:x.c===true,
       lat:okLL(x.lat,x.lon)?x.lat:undefined,lon:okLL(x.lat,x.lon)?x.lon:undefined,r:fin(x.r,10,10000)?x.r:300,sd:x.sd===true,seen:x.seen===true,
       sub:typeof x.sub==='string'&&/^[a-z]{2,12}$/.test(x.sub)?x.sub:undefined})).sort((a,b)=>a.m-b.m);
@@ -211,15 +213,17 @@ $('planBtn').addEventListener('click',async()=>{
     const apply=res=>{
       if(gen!==planGen||!trip||trip.mode)return;
       trip.lights=(res.lights||[]).filter(v=>fin(v,0,trip.total)).slice(0,300);
-      if(touched){const have=new Set([...trip.stops,...ideas].map(x=>x.n+'|'+Math.round(x.m*10)));ideas.push(...cleanStops(res.stops.concat(res.ideas),trip.total).filter(x=>!have.has(x.n+'|'+Math.round(x.m*10))));ideas.sort((a,b)=>a.m-b.m);ideas=ideas.slice(0,20);}
+      if(touched){const have=new Set([...trip.stops,...ideas].map(x=>x.n+'|'+Math.round(x.m*10)));ideas.push(...cleanStops(res.stops.concat(res.ideas),trip.total).filter(x=>x.sub!=='game'&&!have.has(x.n+'|'+Math.round(x.m*10))));ideas.sort((a,b)=>a.m-b.m);ideas=ideas.slice(0,20);}
       else{trip.stops=cleanStops(res.stops,trip.total);ideas=cleanStops(res.ideas,trip.total);}
       showPreview(false);
     };
     const L=loadLikes();let found=null;
-    try{found=await Finder.findStops(ix,rt.duration,{customs,adj:L.adj,nick:nickFinder(L),onUpdate:apply});}catch(e){found=null;}
+    repick=()=>{};
+    try{found=await Finder.findStops(ix,rt.duration,{customs,adj:L.adj,nick:nickFinder(L),every:everyMi,onUpdate:apply});}catch(e){found=null;}
     if(gen!==planGen)return;
     finding=false;
     if(found)apply(found);else showPreview(false);
+    repick=()=>{if(found&&found.repick&&gen===planGen)apply(found.repick());};
     if(!found||found.failed)status('The landmark finder could not reach the map services, so only your own stops are shown. Try planning again in a minute, or add stops yourself.',true);
     else if(found.status&&found.status.tiles==='failed')status('Part of the landmark finder was busy, so there may be fewer stops than usual.');
     else if(found.status&&found.status.details==='failed')status('The stoplight and water tower finder was busy, so there is no stoplight game this time. Plan again later to try for it.');
@@ -227,7 +231,15 @@ $('planBtn').addEventListener('click',async()=>{
   syncPlan();
 });
 function fmtDur(s){const m=Math.max(1,Math.round(s/60));return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';}
-let ideas=[],planIx=null,editIdx=-1,dlgPlace=null,dlgKind='heart',planGen=0,touched=false,finding=false;
+let ideas=[],planIx=null,editIdx=-1,dlgPlace=null,dlgKind='heart',planGen=0,touched=false,finding=false,repick=()=>{};
+/* "At least one stop every … miles": 1 to 20, normally 5. */
+function everyMi(){const v=store.get('awty-every',5);return fin(v,1,20)?v:5;}
+$('every').value=String(everyMi());
+$('every').addEventListener('change',()=>{
+  let v=parseFloat($('every').value);if(!Number.isFinite(v))v=5;v=Math.round(Math.max(1,Math.min(20,v))*10)/10;
+  $('every').value=String(v);store.set('awty-every',v);
+  if(trip&&!trip.mode&&!$('preview').hidden){if(touched)status('Your list has your changes, so the new spacing will apply next time you plan.');else repick();}
+});
 const PICS={heart:'Heart',home:'House',gas:'Gas',food:'Food',donut:'Donut',ice:'Ice cream',shop:'Store',park:'Park',barn:'Farm',field:'Fields',town:'Town',fun:'Fun place',bridge:'Bridge',lake:'Water',tower:'Tower',castle:'Castle',plane:'Airport',stadium:'Stadium',train:'Train',fire:'Fire truck',signal:'Stoplight',star:'Star'};
 function stopRow(s,buttons){
   const li=el('li'),sp=el('span');
@@ -240,14 +252,14 @@ function showPreview(scroll=true){
   $('preview').hidden=false;
   $('pvTitle').textContent='Trip to '+trip.to;
   const nl=(trip.lights||[]).length;
-  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. `+(finding&&!trip.stops.length?'Looking for things to spot…':`${trip.stops.length} things to spot${finding?' so far, still looking…':'.'} Tap ✎ to rename one, × to drop it.`)+(nl?` Stoplight game: ${nl} stoplight${nl>1?'s':''} to count.`:'');
+  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. `+(finding&&!trip.stops.length?'Looking for things to spot…':`${trip.stops.length} things to spot (at least one every ${everyMi()} mile${everyMi()===1?'':'s'})${finding?', still looking…':'.'} Tap ✎ to rename one, × to drop it.`)+(nl?` Stoplight game: ${nl} stoplight${nl>1?'s':''} to count.`:'');
   const ol=$('pvStops');ol.replaceChildren();
   trip.stops.forEach((s,i)=>ol.append(stopRow(s,[
     ['✎','Edit '+s.n,()=>openDlg(i)],
     ['×','Remove '+s.n,()=>{touched=true;const [r]=trip.stops.splice(i,1);if(!r.c){ideas.push(r);ideas.sort((a,b)=>a.m-b.m);like(r.sub,-.5);}showPreview(false);}]
   ])));
   const il=$('pvIdeas');il.replaceChildren();
-  ideas.forEach((s,i)=>il.append(stopRow(s,[['+','Add '+s.n,()=>{if(trip.stops.length>=20)return;touched=true;ideas.splice(i,1);trip.stops.push(s);trip.stops.sort((a,b)=>a.m-b.m);like(s.sub,.5);showPreview(false);}]])));
+  ideas.forEach((s,i)=>il.append(stopRow(s,[['+','Add '+s.n,()=>{if(trip.stops.length>=MAXS)return;touched=true;ideas.splice(i,1);trip.stops.push(s);trip.stops.sort((a,b)=>a.m-b.m);like(s.sub,.5);showPreview(false);}]])));
   $('ideasBox').hidden=!ideas.length;
   if(scroll)$('preview').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -300,7 +312,7 @@ $('stopForm').addEventListener('submit',e=>{
     s.n=t;s.look=look;s.k=dlgKind;
   }else{
     if(!dlgPlace){$('dlgErr').textContent='Search for where it is, then pick it from the list.';return;}
-    if(trip.stops.length>=20){$('dlgErr').textContent='That is the most stops one trip can hold. Remove one first.';return;}
+    if(trip.stops.length>=MAXS){$('dlgErr').textContent='That is the most stops one trip can hold. Remove one first.';return;}
     const pr=project(planIx.c,planIx.cum,dlgPlace.lat,dlgPlace.lon,0,planIx.c.length);
     trip.stops.push({n:t,full:dlgPlace.name,k:dlgKind,m:Math.min(trip.total,pr.d/MI),look,w:.5,c:true,lat:dlgPlace.lat,lon:dlgPlace.lon});
     trip.stops.sort((a,b)=>a.m-b.m);
@@ -314,7 +326,8 @@ $('fakeBtn').addEventListener('click',()=>startTrip('fake'));
 /* ---------- kids screen ---------- */
 const sc=$('sc');
 let tripGen=0,offHits=0,jumpHits=0,lastAccept=0,banner=null,lastProj=null,still=null,curO=0;
-let lastSpeak=0,arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
+const LEAD=150/5280;
+let gpsMps=0,lastSpeak=0,arriveHits=0,ST=[],TOT=1,G=null,sx=1,mi=0,target=0,mode='gps',playing=false,fspd=0,arrived=false,watchId=null,moving=false,lastFix=0,wake=null,hudKey='',sound=store.get('awty-sound',true),saveT=0,lastT=0;
 const FAKE=[180,60,20];
 const EDGE=10; /* miles from the planned road that reach the edge of the screen */
 const curDet=()=>{const d=trip&&trip.dets&&trip.dets[trip.dets.length-1];return d&&d.to==null?d:null;};
@@ -330,7 +343,8 @@ function layoutTrip(){
   trip.cum=cumOf(trip.c);TOT=Math.max(.1,trip.total);
   trip.stops.forEach(s=>{s.J=s.m;s.skip=!s.seen&&trip.dets.some(d=>s.m>d.from+1e-6&&s.m<(d.to==null?d.amax:d.to)-1e-6);});
   ST=[{n:'Start',k:'home',J:0,m:0},...trip.stops.filter(s=>!s.skip&&s.m<TOT),{n:trip.to,k:'goal',J:TOT,m:TOT}];
-  for(let i=1;i<ST.length-1;i++){const w=Math.min(ST[i].w||.5,Math.max(.15,(ST[i].J-ST[i-1].J)*.6));ST[i].wb=w;ST[i].wa=Math.min(.3,w*.5);}
+  /* Call out each stop about 150 feet before it, and keep its banner up a little after. */
+  for(let i=1;i<ST.length-1;i++){ST[i].wb=LEAD;ST[i].wa=Math.min(.15,Math.max(.05,(ST[i+1].J-ST[i].J)*.5));}
   hudKey='';
 }
 const skipSig=()=>trip.stops.map(s=>s.skip?1:0).join('');
@@ -390,7 +404,7 @@ function advance(along,now){
 function onPos(p){
   const {latitude:lat,longitude:lon,accuracy,speed}=p.coords;
   if(!okLL(lat,lon)||!(accuracy<=150)||!trip)return; /* ignore rough fixes; car GPS is usually 5-20 m */
-  const now=Date.now();lastLoc=[lat,lon];lastFix=now;moving=(speed||0)>1.5;
+  const now=Date.now();lastLoc=[lat,lon];lastFix=now;moving=(speed||0)>1.5;gpsMps=fin(speed,0,90)?speed:0;
   const c=trip.c,cum=trip.cum,L=cum[cum.length-1];
   let pr=lastProj==null?projS(c,cum,lat,lon,0,c.length):projS(c,cum,lat,lon,idxAt(cum,lastProj*MI-40000),idxAt(cum,lastProj*MI+40000)+1);
   if(pr.off>16000)pr=projS(c,cum,lat,lon,0,c.length);
@@ -531,9 +545,15 @@ function build(){
   G={W,H,tall,r,R,rw,M:22,main:mkPath(pts)};
   const mainAt=m=>pathAt(G.main,m/TOT);
   const drawn=[ST[0],...trip.stops.filter(s=>s.m<TOT),ST[ST.length-1]];
+  /* Lots of stops (a stop every mile or two): full pictures only for the next few, small dots for the rest. */
+  const roadPx=G.main.L,dense=drawn.length-2>Math.floor(roadPx/(1.3*r+12)),focus=new Set();
+  G.dense=dense;G.denseNx=nextIdx();
+  if(dense){let prev=null;for(let i=Math.max(1,G.denseNx);i<ST.length-1&&focus.size<4;i++){const st=ST[i];if(prev&&(st.J-prev.J)/TOT*roadPx<(tall?1.3*r:Math.max(1.3*r,90)))continue;focus.add(st);prev=st;}}
   let prevSide=0,prevY=-1e9,prevX=-1e9,flip=1;
   const B=drawn.map((st,i)=>{
-    const last=i===drawn.length-1,p=mainAt(st.m),rad=last?R:r;
+    const last=i===drawn.length-1,p=mainAt(st.m);
+    if(dense&&i>0&&!last&&!focus.has(st))return {st,p,cx:p.x,cy:p.y,lx:0,ly:0,anc:'middle',rad:Math.max(5,r*.3),name:'',w:0,lab:false,dot:true};
+    const rad=last?R:r;
     let cx,cy,lx=0,ly=0,anc='middle';
     if(last){cx=p.x;cy=p.y-R-10;if(tall){lx=cx-R-8;ly=cy+5;anc='end';}else{lx=cx;ly=cy-R-10;}}
     else if(tall){
@@ -575,10 +595,11 @@ function build(){
     trees.push([x,y,ts,rand()<.45?'pine':'tree']);
   }
   trees.sort((a,b)=>a[1]-b[1]).forEach(t=>{h+=`<use href="#${t[3]}" transform="translate(${f1(t[0])},${f1(t[1])}) scale(${t[2].toFixed(2)})"/>`;});
-  B.forEach(b=>{h+=`<line class="post${b.st.skip?' skip':''}" x1="${f1(b.p.x)}" y1="${f1(b.p.y)}" x2="${f1(b.cx)}" y2="${f1(b.cy)}"/>`;});
+  B.forEach(b=>{if(!b.dot)h+=`<line class="post${b.st.skip?' skip':''}" x1="${f1(b.p.x)}" y1="${f1(b.p.y)}" x2="${f1(b.cx)}" y2="${f1(b.cy)}"/>`;});
   const d='M'+pts.map(q=>f1(q[0])+' '+f1(q[1])).join('L');
   h+=`<path class="re" d="${d}" stroke-width="${f1(rw+6)}"/><path class="rd" d="${d}" stroke-width="${f1(rw)}"/><path class="rc" d="${d}"/><path id="trail" class="tr" d="${d}" stroke-width="${f1(rw*.42)}" stroke-dasharray="0 ${f1(G.main.L+20)}"/><g id="sides"></g>`;
   B.forEach((b,i)=>{
+    if(b.dot){h+=`<g transform="translate(${f1(b.cx)},${f1(b.cy)})"><g class="bd dot${b.st.skip?' skip':''}" id="bd${i}"><circle class="ring" r="${f1(b.rad+2.5)}"/><circle class="face" r="${f1(b.rad)}"/></g></g>`;return;}
     const k=(b.rad/24*.92).toFixed(3),sk=(b.rad/24*.95).toFixed(3),mid=b.st!==ST[0]&&b.st!==ST[ST.length-1];
     h+=`<g transform="translate(${f1(b.cx)},${f1(b.cy)})"><g class="bd${b.st.skip?' skip':''}" id="bd${i}"><circle class="ring" r="${f1(b.rad+4)}"/><circle class="face" r="${f1(b.rad)}"/><use href="#i-${KINDS.has(b.st.k)?b.st.k:'town'}" transform="translate(0,${f1(b.rad*.06)}) scale(${k})"/>${mid?`<use class="star" href="#star" transform="translate(${f1(b.rad*.8)},${f1(-b.rad*.8)}) scale(${sk})"/>`:''}</g></g>`;
   });
@@ -625,9 +646,15 @@ new ResizeObserver(()=>build()).observe(sc);
 
 const doneAt=(st,i)=>i===0||st.seen||mi>=st.J-.001;
 function nextIdx(){for(let i=1;i<ST.length;i++)if(!doneAt(ST[i],i))return i;return -1;}
+/* Where the car really is now: the last GPS fix is a moment old, so move it ahead by the current speed. */
+function nowMi(){
+  if(mode!=='gps')return mi;
+  const age=Math.min(3,(Date.now()-lastFix)/1000+.5);
+  return Math.min(TOT,Math.max(mi,target+Math.min(.08,gpsMps/MI*age)));
+}
 function lookIdx(){
-  const det=curDet();if(det&&curO>.3)return -1;
-  for(let i=1;i<ST.length-1;i++){if(ST[i].seen)continue;const g=ST[i].J-mi;if(g<=ST[i].wb&&g>-ST[i].wa)return i;}return -1;
+  const det=curDet();if(det&&curO>.3)return -1;const at=nowMi();
+  for(let i=1;i<ST.length-1;i++){if(ST[i].seen)continue;const g=ST[i].J-at;if(g<=ST[i].wb&&g>-ST[i].wa)return i;}return -1;
 }
 function fmtMi(v){return v<10?v.toFixed(1):String(Math.round(v));}
 
@@ -639,6 +666,7 @@ function update(p){
   paintTrail();
   sc.classList.toggle('moving',(mode==='fake'&&playing)||(mode==='gps'&&moving&&Date.now()-lastFix<15000));
   const nx=nextIdx(),lk=lookIdx();
+  if(G.dense&&nx!==G.denseNx){build();return;}
   ST.forEach((st,i)=>{
     let c='bd';
     if(doneAt(st,i))c+=' done';else if(i===nx)c+=' next';
@@ -680,9 +708,10 @@ function events(){
   if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak('Look out your window! '+ST[lk].look);}
   /* Stoplight game: call out each light just before we reach it, unless lights come too thick and fast. */
   const LT=trip.lights||[];
-  while((trip.ls|0)<LT.length&&mi>=LT[trip.ls|0]-.12){
+  const at=nowMi();
+  while((trip.ls|0)<LT.length&&at>=LT[trip.ls|0]-LEAD){
     const i=trip.ls|0,L=LT[i];trip.ls=i+1;
-    if(!curDet()&&mi<=L+.02&&(i===0||L-LT[i-1]>.3)&&Date.now()-lastSpeak>6000)speak(`Stoplight number ${i+1}! Is it red or green?`);
+    if(!curDet()&&at<=L+.02&&(i===0||L-LT[i-1]>.3)&&Date.now()-lastSpeak>6000)speak(`Stoplight number ${i+1}! Is it red or green?`);
   }
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
   if(!trip.almost&&!arrived&&!curDet()&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
@@ -738,7 +767,7 @@ let clearArmed=false;
 $('clearData').addEventListener('click',()=>{
   const b=$('clearData');
   if(!clearArmed){clearArmed=true;b.textContent='Tap again to erase everything saved';setTimeout(()=>{clearArmed=false;b.textContent='Erase saved places, spots and trips';},5000);return;}
-  try{['awty-recent','awty-trip','awty-spots','awty-likes','awty-voice'].forEach(k=>localStorage.removeItem(k));}catch(e){}renderVoices();
+  try{['awty-recent','awty-trip','awty-spots','awty-likes','awty-voice','awty-every'].forEach(k=>localStorage.removeItem(k));}catch(e){}renderVoices();$('every').value='5';
   clearArmed=false;b.textContent='Erase saved places, spots and trips';trip=null;$('preview').hidden=true;renderRecent();showResume();status('Saved places, spots and trips erased from this phone.');
 });
 renderRecent();showResume();

@@ -21,7 +21,8 @@ function project(c,cum,lat,lon,i0,i1){
   return best;
 }
 async function getJSON(url,opt={},ms=25000){
-  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms),ext=opt.signal;
+  if(ext){if(ext.aborted)ac.abort();else ext.addEventListener('abort',()=>ac.abort(),{once:true});}
   try{
     const r=await fetch(url,{...opt,signal:ac.signal,credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin',redirect:'error'});
     if(!r.ok)throw new Error('HTTP '+r.status);

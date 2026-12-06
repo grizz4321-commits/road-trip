@@ -161,3 +161,4 @@ button{font:inherit;color:inherit;cursor:pointer}
 #sc .rd.side{stroke:var(--road);opacity:.92}
 #sc .guess{fill:none;stroke:var(--sunny);stroke-width:3.5;stroke-linecap:round;stroke-dasharray:2 9;opacity:.95}
 @media(max-width:420px){.pills{gap:6px}.pill{gap:6px;padding:5px 10px 5px 6px}.pill svg{width:22px;height:22px}.pill b{font-size:18px}.pill span{font-size:12px}}
+.every .row{display:flex;align-items:center;gap:10px;font-weight:700}.every input{max-width:110px;text-align:center;font-size:20px;font-weight:800}

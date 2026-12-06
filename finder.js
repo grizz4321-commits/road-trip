@@ -45,6 +45,8 @@ const SPOT={
   castle:{s:7,w:.5,t:()=>'Castle',look:n=>`Can you spot the castle? It's ${n}!`},
   monument:{k:'castle',s:5,w:.4,t:()=>'Monument',look:n=>`Look for ${n}!`},
   lake:{s:6.5,w:.5,t:n=>n.length<=14?n:'Lake',look:n=>n?`Look for ${n}! Do you see any boats?`:'Look at the lake! Do you see any boats?'},
+  silo:{k:'barn',s:4,w:.3,t:()=>'Farm silos',look:s=>`Look for the tall farm silos${s}! They keep food for the farm animals.`},
+  game:{k:'star',s:0,w:.3,t:n=>n,look:()=>''},
   tower:{s:5,w:.5,t:()=>'Water tower',look:s=>`Find the water tower${s}! It holds water for the whole town.`},
   radio:{k:'tower',s:3.5,w:.6,t:()=>'Giant tower',look:s=>`See the super tall tower${s}? It sends out radio signals!`},
   peak:{s:6,w:2,t:()=>'Mountain',look:n=>`See that mountain? It's called ${n}!`},
@@ -56,13 +58,13 @@ const SPOT={
   flats:{k:'field',s:7,w:.6,t:n=>n||'The Flats',look:()=>"Look how flat it is! The fields go on and on. How far can you see?"},
   valley:{k:'peak',s:5,w:.5,t:()=>'Big hill',look:()=>'Down, down, down the big hill! Can you feel it in your tummy?'}
 };
-const GROUP={village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',riverside:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
+const GROUP={silo:'silo',game:'game',village:'town',city:'town',hamlet:'town',corner:'town',long:'bridge',river:'river',canal:'canal',creek:'river',riverside:'river',park:'fun',zoo:'fun',aqua:'fun',waterpark:'fun',minigolf:'fun',playground:'fun',monument:'castle',
   trainup:'train',traindown:'train',station:'train',radio:'tower',donut:'treat',icecream:'treat',burger:'treat',flats:'scenery',valley:'scenery',forest:'scenery'};
 const grp=x=>GROUP[x.sub]||x.sub;
 const sideWord=v=>v>0?' on the left':v<0?' on the right':'';
 function mk(sub,name,d,o={}){
   const S=SPOT[sub];name=str(name,80);const sw=sideWord(o.side||0);
-  const look=['donut','icecream','burger'].includes(sub)?S.look(name,sw):['tower','radio','fire','playground'].includes(sub)?S.look(sw):S.look(name);
+  const look=['donut','icecream','burger'].includes(sub)?S.look(name,sw):['tower','radio','fire','playground','silo'].includes(sub)?S.look(sw):S.look(name);
   return {sub,k:S.k||sub,n:(sub==='sign'?name:S.t(name))||name,full:sub==='sign'?'New state':name,look,w:S.w,s:S.s+(o.bonus||0),d,prec:!!o.prec,fame:0,lat:o.lat,lon:o.lon,r:o.r,len:o.len,why:o.why||''};
 }
 const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -110,7 +112,7 @@ async function tileSource(ix,acc){
   if(near.length>450){z=13;near=MVT.tilesNear(c,cum,13,250,4000);}
   if(near.length>450)near=near.filter((t,i)=>i%Math.ceil(near.length/450)===0);
   const wz=total>300000?10:11,wide=MVT.tilesNear(c,cum,wz,6000,400);
-  const T={z,ww:[],ws:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
+  const T={z,bnd:[],ww:[],ws:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
   const inTile=(tl,lat,lon)=>{const x=MVT.lon2x(lon,tl.z)-tl.x,y=MVT.lat2y(lat,tl.z)-tl.y;return x>=0&&x<1&&y>=0&&y<1;};
   const nm=p=>str(p['name:en'],80)||str(p.name,80);
   const addPlace=(p,ll,src)=>{
@@ -149,6 +151,10 @@ async function tileSource(ix,acc){
         }
       }
     }
+    for(const f of L.boundary||[]){
+      const p=f.p,lv=+p.admin_level;if(f.t!==2||!(lv===2||lv===4)||p.maritime===1||p.maritime==='1')continue;
+      for(const part of f.g){const g=part.map(MVT.toLL(tl.z,tl.x,tl.y,f.e));for(const x of crossings(ix,g))if(inTile(tl,x.lat,x.lon))T.bnd.push({d:x.d,lv});}
+    }
     for(const f of L.poi||[]){
       const p=f.p,ll=MVT.toLL(tl.z,tl.x,tl.y,f.e)(f.g[0][0]),name=nm(p);
       const k=(p.subclass||p.class)+'|'+norm(name)+'|'+ll[0].toFixed(3)+','+ll[1].toFixed(3);
@@ -179,7 +185,7 @@ async function tileSource(ix,acc){
     for(const f of L.water_name||[]){const name=nm(f.p);if(name&&f.p.class==='lake')T.wname.push({name,ll:MVT.toLL(tl.z,tl.x,tl.y,f.e)(f.g[0][0])});}
   };
   const [rn,rw]=await Promise.all([
-    MVT.fetchTiles(near,['waterway','water','transportation','poi','place','landcover','landuse','park','building'],near1,{par:8}),
+    MVT.fetchTiles(near,['waterway','water','transportation','poi','place','landcover','landuse','park','building','boundary'],near1,{par:8}),
     MVT.fetchTiles(wide,['place','aerodrome_label','mountain_peak','water_name'],wide1,{par:4})
   ]);
   T.stat={near:near.length,ok:rn.ok,bad:rn.bad,wide:wide.length,wok:rw.ok,z,bf:T.bf||0,bcells:T.bld.size,bsum:[...T.bld.values()].reduce((a,b)=>a+b,0)};
@@ -276,7 +282,9 @@ function tileCands(ix,T,fame){
     if(['park','zoo','aqua','waterpark','minigolf','stadium','castle','monument','attraction','station'].includes(sub)&&!p.name)continue;
     const n=nearest(ix,p.lat,p.lon,lim);if(n.off>lim)continue;
     const side=sideAt(ix,p.lat,p.lon,n.d);
-    out.push(mk(sub,p.name,n.d,{prec:true,side,bonus:1-2*n.off/lim,lat:p.lat,lon:p.lon,r:Math.max(150,lim),why:`${Math.round(n.off)}m from road`}));
+    /* House rule: when there's a donut stop to pick, Tim Hortons always wins over Dunkin'. */
+    const pref=sub==='donut'&&/tim horton/i.test(p.name)?3:0;
+    out.push(mk(sub,p.name,n.d,{prec:true,side,bonus:1-2*n.off/lim+pref,lat:p.lat,lon:p.lon,r:Math.max(150,lim),why:`${Math.round(n.off)}m from road`}));
   }
   /* Towns: big ones count from farther away; driving right through counts most. */
   for(const p of T.place.values()){
@@ -307,14 +315,23 @@ function boxes(ix,len,pad){
   if(b)out.push(b);
   return out.map(b=>{const dl=pad/110540,dn=pad/(111320*Math.cos(b[0]*Math.PI/180));return [b[0]-dl,b[1]-dn,b[2]+dl,b[3]+dn].map(v=>v.toFixed(5)).join(',');});
 }
+/* Ask the main server first; if it hasn't answered in a few seconds, also ask the next backup. First good answer wins. */
+function overpassOnce(q,ms){
+  return new Promise((resolve,reject)=>{
+    const ac=new AbortController();let left=OVERPASS.length,done=false;
+    OVERPASS.forEach((u,i)=>setTimeout(()=>{
+      if(done){left--;return;}
+      getJSON(u+'?data='+encodeURIComponent(q),{signal:ac.signal},ms).then(j=>{
+        if(!done&&j&&Array.isArray(j.elements)){done=true;ac.abort();resolve(j.elements);}else if(--left===0&&!done)reject(new Error('overpass'));
+      },()=>{if(--left===0&&!done)reject(new Error('overpass'));});
+    },i*4000));
+  });
+}
 async function overpass(q,ms,until){
   let err=new Error('overpass');
   for(let round=0;round<3;round++){
-    for(const u of OVERPASS){
-      if(Date.now()>until)throw err;
-      try{const j=await getJSON(u+'?data='+encodeURIComponent(q),{},ms);if(j&&Array.isArray(j.elements))return j.elements;err=new Error('overpass');}
-      catch(e){err=e;}
-    }
+    if(Date.now()>until)throw err;
+    try{return await overpassOnce(q,Math.max(3000,Math.min(ms,until-Date.now())));}catch(e){err=e;}
     if(Date.now()+1500+round*2500>until)break;
     await wait(1500+round*2500);
   }
@@ -328,24 +345,30 @@ async function detailSource(ix,acc){
   async function worker(){
     while(gi<groups.length){
       const g=groups[gi++];
-      const q=`[out:json][timeout:20];(${g.map(b=>`nwr["man_made"="water_tower"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
+      const q=`[out:json][timeout:20];(${g.map(b=>`nwr["man_made"="water_tower"](${b});way["building"="water_tower"](${b});nwr["man_made"="silo"](${b});way["building"="silo"](${b});node["man_made"="tower"]["tower:type"="communication"](${b});node["highway"="traffic_signals"](${b});`).join('')});out tags center;`;
       try{els.push(...(await overpass(q,Math.max(3000,Math.min(12000,until-Date.now())),until)).slice(0,4000));ok++;}catch(e){bad++;}
     }
   }
   await Promise.all([worker(),worker()]);
   if(!ok)throw new Error('details');
-  const lights=[],out=[],towers=new Map();
+  const lights=[],out=[],towers=new Map(),silos=[];
   for(const el of els){
     const t=el&&el.tags||{},lat=el.lat??(el.center&&el.center.lat),lon=el.lon??(el.center&&el.center.lon);if(!okLL(lat,lon))continue;
     if(t.highway==='traffic_signals'){const n=nearest(ix,lat,lon,40);if(n.off<=30)lights.push({d:n.d,lat,lon});continue;}
     const k=el.type+el.id;if(towers.has(k))continue;towers.set(k,1);
-    const kind=t.man_made==='water_tower'?'tower':t.man_made==='silo'?'silo':'radio';
-    const lim=kind==='tower'?500:kind==='radio'?900:60,n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
-    if(kind==='silo')continue; /* farm silos are everywhere here; kept for later if parents want them */
+    const kind=t.man_made==='water_tower'||t.building==='water_tower'?'tower':t.man_made==='silo'||t.building==='silo'?'silo':t.man_made==='tower'?'radio':null;
+    if(!kind)continue;
+    const lim=kind==='tower'?500:kind==='radio'?900:120,n=nearest(ix,lat,lon,lim);if(n.off>lim)continue;
+    /* Farm silos: only the ones right beside the road, and a farm's group of silos counts once. */
+    if(kind==='silo'){silos.push({d:n.d,off:n.off,lat,lon,h:parseFloat(t.height)||0});continue;}
     const name=str(t.name,60),unique=(name?1:0)+(t.wikidata||t.wikipedia?1:0)+(t['building:shape']||t['tower:construction']||t.height?.5:0);
     /* Right beside the road is what makes a tower stand out. */
     const close=n.off<=120?2.5:n.off<=250?1.5:n.off<=400?.5:0;
     out.push(mk(kind,name,n.d,{prec:true,side:sideAt(ix,lat,lon,n.d),bonus:close+unique,lat,lon,r:Math.max(300,lim),why:`${Math.round(n.off)}m from road${unique?', named':''}`}));
+  }
+  for(const g of cluster(silos,200)){
+    const x=g.reduce((a,b)=>a.off<b.off?a:b),tall=g.some(s=>s.h>=20)?.5:0;
+    out.push(mk('silo','',x.d,{prec:true,side:sideAt(ix,x.lat,x.lon,x.d),bonus:(x.off<=50?1.5:x.off<=90?.8:0)+Math.min(1,(g.length-1)*.3)+tall,lat:x.lat,lon:x.lon,r:200,why:`${g.length} silo${g.length>1?'s':''}, ${Math.round(x.off)}m from road`}));
   }
   /* One stoplight per crossing, even when it has several signal heads mapped. */
   const L=cluster(lights,70).map(g=>({d:g.reduce((a,b)=>a+b.d,0)/g.length,lat:g[0].lat,lon:g[0].lon}));
@@ -411,6 +434,27 @@ async function waterFame(names){
 }
 
 /* ---------- source 4: state lines ---------- */
+/* Which state (or province, or country) is this point of the route in? One small lookup, paced to stay polite. */
+async function stateAt(ix,d){
+  const p=pointAt(ix.c,ix.cum,Math.max(0,Math.min(ix.total,d)));
+  try{const j=await getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=5&lat=${p[0].toFixed(5)}&lon=${p[1].toFixed(5)}`,{headers:{'Accept-Language':'en'}},10000);
+    const a=j&&j.address||{};return str(a.state||a.province||a.region||a.country,40);}
+  catch(e){return '';}
+  finally{await wait(1100);}
+}
+/* The map tiles show where borders are, so most trips need no lookups at all.
+   Crossings close together (a road along a border) count as one; we look up the state on each side. */
+async function stateLinesFromTiles(ix,T){
+  const out=[];
+  for(const g of cluster(T.bnd,3000)){
+    const d0=g[0].d,d1=g[g.length-1].d;
+    const before=await stateAt(ix,d0-1000),after=await stateAt(ix,d1+1000);
+    if(!before||!after||before===after)continue;
+    const q=pointAt(ix.c,ix.cum,d1);out.push(mk('sign',after,d1,{prec:true,lat:q[0],lon:q[1],r:3000}));
+  }
+  return out;
+}
+/* Backup when the map tiles could not be loaded: sample the route and ask. */
 async function stateLines(ix){
   const {c,cum,total}=ix;if(total<30000)return [];
   const t0=Date.now();
@@ -518,7 +562,7 @@ function merge(list,fame){
   list.sort((a,b)=>(b.prec-a.prec)||(b.s+b.fame-a.s-a.fame));
   const kept=[];
   for(const x of list){
-    const g=grp(x),near=g==='town'?2500:g==='fun'?1500:g==='tower'?3000:g==='treat'?300:g==='bridge'?600:1500;
+    const g=grp(x),near=g==='town'?2500:g==='fun'?1500:g==='tower'?1500:g==='silo'?300:g==='treat'?300:g==='bridge'?600:1500;
     const m=kept.find(y=>{
       if(grp(y)!==g)return false;
       if(x.full&&y.full&&norm(x.full)===norm(y.full)&&Math.abs(y.d-x.d)<20000)return true;
@@ -536,14 +580,26 @@ function merge(list,fame){
 }
 /* Pick the best few, spread out over the drive, mixing kinds. On quiet routes this
    naturally picks smaller things, because it takes the best of what's there. */
-function chooseStops(cands,total,durS,customs,adj){
-  const mins=durS/60,N=mins<8?2:Math.max(3,Math.min(12,Math.round(mins/10)));
+/* Spotting games for stretches where the map has nothing worth pointing out. */
+const GAMES={
+  farm:[['Farm animals','barn','Farm game! Look for cows, horses or a tractor. Who can spot one first?'],['Count the cows','barn','Cow game! How many cows can you count before the next stop?']],
+  wood:[['Deer watch','park','Woods game! Look carefully between the trees. Can you spot a deer?']],
+  built:[['Red car hunt','star','Car game! Who can spot a red car first?'],['Find a flag','star','Flag game! Who can find a flag first?']],
+  any:[['Truck wave','star','Wave game! Wave at a big truck. Will the driver wave back?'],['I spy yellow','star','I spy game! Find something yellow out your window!'],['Spot a bird','star','Bird game! Can you spot a bird flying in the sky?'],['Red car hunt','star','Car game! Who can spot a red car first?'],['Find a flag','star','Flag game! Who can find a flag first?'],['Count the cows','barn','Cow game! How many cows can you count before the next stop?']]
+};
+/* Pick the best few, spread out over the drive, mixing kinds. On quiet routes this
+   naturally picks smaller things, because it takes the best of what's there.
+   every = the parent's "at least one stop every so many meters". */
+function chooseStops(cands,ix,durS,customs,adj,every,land){
+  const total=ix.total,mins=durS/60,N=Math.max(mins<8?2:Math.max(3,Math.min(12,Math.round(mins/10))),Math.floor(total/every));
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
-  const gap=Math.max(1500,total/(N+1)*.5),minSep=Math.max(700,total/Math.max(60,durS)*45),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
+  const gap=Math.min(every,Math.max(1500,total/(N+1)*.5)),minSep=Math.min(every*.4,Math.max(700,total/Math.max(60,durS)*45)),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
   const pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
   /* A bar for what's worth pointing out. Quiet roads get a lower bar for a few more,
      so a short drive through farm country still has something to look for. */
   const want=Math.min(N,Math.max(3,Math.ceil(mins/20))),picked=[...customs],count={},names={};
+  const take=x=>{x.used=true;picked.push(x);count[grp(x)]=(count[grp(x)]||0)+1;if(x.full)names[norm(x.full)]=(names[norm(x.full)]||0)+1;};
+  const value=x=>{const g=grp(x),rep=['treat','fire','train','silo'].includes(g)?3:x.score>=9?.8:1.6;return x.score-rep*(count[g]||0)-4*(names[norm(x.full)]||0);};
   for(const floor of [4,2.5]){
     for(;;){
       const n=picked.length-customs.length;
@@ -551,14 +607,38 @@ function chooseStops(cands,total,durS,customs,adj){
       let best=null,bv=-1e9;
       for(const x of pool){
         if(x.used||x.score<floor||(floor<4&&count[grp(x)]))continue;
-        const g=grp(x),rep=g==='treat'||g==='fire'||g==='train'?3:x.score>=9?.8:1.6;
-        let v=x.score-rep*(count[g]||0)-4*(names[norm(x.full)]||0),ok=true;
+        let v=value(x),ok=true;
         for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
         if(ok&&v>=floor&&v>bv){bv=v;best=x;}
       }
       if(!best)break;
-      best.used=true;picked.push(best);count[grp(best)]=(count[grp(best)]||0)+1;if(best.full)names[norm(best.full)]=(names[norm(best.full)]||0)+1;
+      take(best);
     }
+  }
+  /* The parent's rule: never more than "every" between stops (counting the start and the destination).
+     Fill each long stretch with the best real thing near its middle; if there's nothing, a spotting game. */
+  let games=0;
+  for(let guard=0;guard<400;guard++){
+    const marks=[0,...picked.map(p=>p.d).sort((a,b)=>a-b),total];
+    let a=-1;for(let i=0;i+1<marks.length;i++)if(marks[i+1]-marks[i]>every+1){a=i;break;}
+    if(a<0)break;
+    /* Add as few as needed: the next one goes where evenly spaced stops would put it, give or take. */
+    const s0=marks[a],s1=marks[a+1],L=s1-s0,need=Math.ceil(L/every)-1,ideal=s0+L/(need+1),sep=Math.min(minSep,every*.3);
+    /* Small real places beat yet another game once a few games are on the list. */
+    const bar=games>=3?1:2.5;
+    let best=null,bv=-1e9;
+    for(const x of pool){
+      if(x.used||x.score<bar||x.d<=s0+sep||x.d>s0+every||x.d>=s1-sep)continue;
+      const v=value(x)+3*(1-Math.min(1,Math.abs(x.d-ideal)/(every/2)));
+      if(v>bv){bv=v;best=x;}
+    }
+    if(best){take(best);continue;}
+    /* Nothing real here: a spotting game, suited to what's outside. */
+    const k=Math.min(land.length-1,Math.max(0,Math.round(ideal/100))),kind=land[k]&&land[k].kind,list=GAMES[kind==='farm'?'farm':kind==='wood'?'wood':kind==='built'?'built':'any'];
+    const recent=picked.filter(p=>p.sub==='game').sort((x,y)=>Math.abs(x.d-ideal)-Math.abs(y.d-ideal)).slice(0,3).map(p=>p.n);
+    const opts=list.concat(GAMES.any).filter(g=>!recent.includes(g[0]));
+    const gm=opts.length?opts[games%opts.length]:GAMES.any[games%GAMES.any.length],q=pointAt(ix.c,ix.cum,ideal);games++;
+    const g=mk('game',gm[0],ideal,{prec:true,lat:q[0],lon:q[1],r:300,why:'spotting game'});g.k=gm[1];g.look=gm[2];g.full='';g.used=true;picked.push(g);
   }
   const ideas=pool.filter(x=>!x.used&&x.score>=1.5).sort((a,b)=>b.score-a.score).slice(0,15);
   return {picked:picked.sort((a,b)=>a.d-b.d),ideas:ideas.sort((a,b)=>a.d-b.d),pool};
@@ -569,8 +649,11 @@ const asStop=x=>({n:str(x.n,40)||str(x.full,40)||'Stop',full:str(x.full,80),k:x.
    opts: customs (parent's saved spots on this route), adj (per-kind likes), nick(x) → saved nickname. */
 async function findStops(ix,durS,opts={}){
   const customs=opts.customs||[],adj=opts.adj||{},onUpdate=opts.onUpdate||(()=>{}),acc={};
+  /* At least one stop every so many miles (the parent sets it; 1 to 20, normally 5). */
+  const everyM=()=>{const v=typeof opts.every==='function'?opts.every():opts.every;return (fin(v,1,20)?v:5)*MI;};
   const st={tiles:'…',details:'…',wiki:'…',states:'…',elev:'…'};
   let tileList=[],detail={out:[],lights:[]},wiki={out:[],fame:[]},states=[],fame=new Map(),land=[],elev=null;
+  let tilesData=null;
   const run=()=>{
     const list=[...tileList,...sceneryCands(ix,land,elev),...detail.out,...wiki.out,...states].map(x=>({...x}));
     /* Stoplights at a named crossroads make it a "corner". */
@@ -583,24 +666,27 @@ async function findStops(ix,durS,opts={}){
     /* A flat valley with a town in it is the town, not open fields. */
     for(let i=list.length-1;i>=0;i--){const f=list[i];if(f.sub==='flats'&&list.some(t=>['town','city','village'].includes(t.sub)&&Math.abs(t.d-f.d)<f.len/2+300&&t.why&&parseFloat(t.why)<=700))list.splice(i,1);}
     list.forEach(x=>{if(opts.nick){const n=opts.nick(x);if(n){x.n=n.t;x.boost=2;if(n.look)x.look=n.look;}}});
-    const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix.total,durS,customs,adj);
+    const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix,durS,customs,adj,everyM(),land);
     /* The first crossroads with a stoplight on the list gets the fun name. */
     const lit=picked.find(x=>x.sub==='corner'&&x.lit&&!x.boost);if(lit)lit.n='Crazy Corner';
     return {stops:picked.map(asStop),ideas:ideas.map(asStop),lights:detail.lights.map(l=>l.d/MI),status:{...st},pool,acc};
   };
   const push=()=>{try{onUpdate(run());}catch(e){}};
   const T=tileSource(ix,acc).then(async t=>{
-    land=landAlong(ix,t);acc.land=land;
+    tilesData=t;land=landAlong(ix,t);acc.land=land;
     const names=[...new Set([...t.ww,...t.ws].filter(x=>x.name).map(x=>x.name))];
     try{fame=await waterFame(names);}catch(e){}
     tileList=tileCands(ix,t,fame);st.tiles='ok';push();
   }).catch(e=>{st.tiles='failed';});
   const D=detailSource(ix,acc).then(r=>{detail=r;st.details='ok';push();}).catch(()=>{st.details='failed';});
   const W=wikiCands(ix,acc).then(r=>{wiki=r;st.wiki='ok';push();}).catch(()=>{st.wiki='failed';});
-  const S=stateLines(ix).then(r=>{states=r;st.states='ok';push();}).catch(()=>{st.states='failed';});
+  /* State lines: from the map tiles when they loaded (no lookups unless we cross a border), otherwise the old way. */
+  const S=T.then(()=>tilesData?stateLinesFromTiles(ix,tilesData):stateLines(ix)).then(r=>{states=r;st.states='ok';if(r.length)push();}).catch(()=>{st.states='failed';});
   const E=elevAlong(ix,acc).then(r=>{elev=r;acc.elevArr=r;st.elev='ok';if(land.length)push();}).catch(()=>{st.elev='failed';});
   await Promise.all([T,D,W,S,E]);
   const res=run();
+  /* Lets the app re-pick with a new spacing without asking the map services again. */
+  res.repick=()=>run();
   res.failed=st.tiles==='failed'&&st.details==='failed'&&st.wiki==='failed';
   res.partial=!res.failed&&(st.tiles==='failed'||st.details==='failed');
   return res;
