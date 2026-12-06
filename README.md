@@ -33,6 +33,7 @@ GPS positions during a trip never leave the phone. These are free community serv
 
 - [ ] **Offline copy.** Keep the app's own files (about 300 KB) on the phone so it opens with no signal; only planning needs internet. On opening, check for a new version and switch to it right away, but only on the planning screen, never during a trip.
 - [ ] **Map services.** Move from the free community services above to ones with an account and usage terms that fit a public app.
+- [ ] **Relay for shared limits.** Add a small relay (for example a free Cloudflare Worker) between phones and the services whose limits are shared by all users (address search, routing). It keeps everyone combined under the limits, remembers repeat answers, and holds paid-service keys out of sight. Lock it to this app and these services only, and keep no logs.
 - [ ] **Name.** Pick the final app name.
 
 ## How stops are picked

@@ -8,7 +8,7 @@
 - **Outside data is treated as text.** Place names from map services and anything read back from storage are checked (types, coordinate ranges, length limits, allowed icon names) and shown with `textContent`, never inserted as HTML. Map tiles are read by a small built-in decoder with size limits and bounds checks; the tile address is only accepted from OpenFreeMap's own host.
 - **Requests send no cookies** (`credentials: 'omit'`), refuse redirects, and send only the site's origin as the referrer.
 - **Location only on request.** The app asks for GPS only when a parent plans or starts a trip. Positions during a trip are used on the phone and not sent anywhere.
-- **Data stays on the phone.** Recent destinations, the current trip, saved spots, and what the family likes (kinds of stops kept or dropped, nicknames for stops) are kept in the browser's local storage. "Erase saved places, spots and trips" removes all of it.
+- **Data stays on the phone.** Recent destinations, the current trip, saved spots, the chosen voice, and what the family likes (kinds of stops kept or dropped, nicknames for stops) are kept in the browser's local storage. "Erase saved places, spots and trips" removes all of it.
 - **Clickjacking guard.** The app refuses to run inside another site's frame.
 - **HTTPS only.** GitHub Pages serves `github.io` over HTTPS.
 

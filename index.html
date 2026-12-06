@@ -96,6 +96,16 @@
       <button type="button" class="trv" data-t="dino" aria-pressed="false"><svg viewBox="-31 -40 62 56" aria-hidden="true"><use href="#t-dino"/></svg>Dino</button>
     </div>
   </section>
+  <section class="card" id="voiceCard" hidden>
+    <h2>Pick a voice</h2>
+    <label class="field" for="voiceSel">Voice<select id="voiceSel"></select></label>
+    <p class="meta mb">Talking speed</p>
+    <div class="seg" role="group" aria-label="Talking speed" id="voiceRate"><button type="button" data-v="0.8">Slower</button><button type="button" data-v="0.95">Normal</button><button type="button" data-v="1.1">Faster</button></div>
+    <p class="meta mb">Voice pitch</p>
+    <div class="seg" role="group" aria-label="Voice pitch" id="voicePitch"><button type="button" data-v="0.9">Lower</button><button type="button" data-v="1.15">Normal</button><button type="button" data-v="1.35">Higher</button></div>
+    <button type="button" class="btn" id="voiceTest">Hear it</button>
+    <p class="meta mt0">Only a few voices? Your phone may have more: open its Settings and search for "Text-to-speech".</p>
+  </section>
   <button type="button" class="btn primary big" id="planBtn" disabled>Plan the trip</button>
   <p class="status" id="status" aria-live="polite"></p>
   <section class="card" id="preview" hidden>
@@ -172,9 +182,9 @@
   </div>
 </section>
 
-<script src="geo.js?v=3"></script>
-<script src="mvt.js?v=3"></script>
-<script src="finder.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="geo.js?v=4"></script>
+<script src="mvt.js?v=4"></script>
+<script src="finder.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

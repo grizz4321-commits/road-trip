@@ -56,6 +56,30 @@ function cleanTrip(t){
 }
 const loadRecent=()=>(Array.isArray(store.get('awty-recent',[]))?store.get('awty-recent',[]):[]).map(cleanPlace).filter(Boolean).slice(0,6);
 const loadTrip=()=>cleanTrip(store.get('awty-trip',null));
+/* The talking voice: which of the phone's voices, how fast, how high. Names come from the phone and are shown as text only. */
+const RATES=[.8,.95,1.1],PITCHES=[.9,1.15,1.35];
+function loadVoice(){
+  const o=store.get('awty-voice',{})||{};
+  return {uri:str(o.uri,300),name:str(o.name,200),rate:RATES.includes(o.rate)?o.rate:.95,pitch:PITCHES.includes(o.pitch)?o.pitch:1.15};
+}
+function voiceList(){
+  if(!('speechSynthesis' in window))return [];
+  let all=[];try{all=speechSynthesis.getVoices()||[];}catch(e){}
+  const lang=(navigator.language||'en').slice(0,2).toLowerCase(),mine=all.filter(v=>String(v.lang||'').toLowerCase().startsWith(lang));
+  return (mine.length?mine:all).slice(0,80);
+}
+function findVoice(V){const L=voiceList();return (V.uri&&L.find(v=>v.voiceURI===V.uri))||(V.name&&L.find(v=>v.name===V.name))||null;}
+function renderVoices(){
+  const L=voiceList(),sel=$('voiceSel'),V=loadVoice();
+  $('voiceCard').hidden=!('speechSynthesis' in window);
+  sel.replaceChildren();
+  const d=document.createElement('option');d.value='';d.textContent="Phone's usual voice";sel.append(d);
+  L.forEach((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=str(v.name,60)+(v.lang?' ('+str(v.lang,12)+')':'');sel.append(o);});
+  const cur=findVoice(V);sel.value=cur?String(L.indexOf(cur)):'';
+  for(const [id,val] of [['voiceRate',V.rate],['voicePitch',V.pitch]])$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===val)));
+}
+function saveVoice(ch){store.set('awty-voice',{...loadVoice(),...ch});renderVoices();}
+
 /* What this family likes: kinds of stops they keep or drop, and nicknames they gave found stops. */
 function loadLikes(){
   const o=store.get('awty-likes',{}),adj={};
@@ -83,6 +107,12 @@ function saveSpot(sp,old){
   const c=cleanSpot(sp);if(c)a.unshift(c);store.set('awty-spots',a.slice(0,40));
 }
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v,(key,val)=>key==='cum'?undefined:val));}catch(e){}}};
+/* Voice picker on the setup screen (needs store, so it starts here). */
+if('speechSynthesis' in window){renderVoices();try{speechSynthesis.addEventListener('voiceschanged',renderVoices);}catch(e){}}
+$('voiceSel').addEventListener('change',e=>{const v=voiceList()[+e.target.value];saveVoice(v?{uri:str(v.voiceURI,300),name:str(v.name,200)}:{uri:'',name:''});speak('Hi! I will tell you what to look for.',true);});
+$('voiceRate').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&RATES.includes(+b.dataset.v))saveVoice({rate:+b.dataset.v});});
+$('voicePitch').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&PITCHES.includes(+b.dataset.v))saveVoice({pitch:+b.dataset.v});});
+$('voiceTest').addEventListener('click',()=>speak("Look out your window! Here comes a really long bridge! What can you see down below?",true));
 
 /* ---------- geography helpers ---------- */
 function here(timeout=15000){
@@ -636,10 +666,14 @@ function update(p){
   else if(nx>0)set('foot',nx===LAST?'Last stop':'Next stop',ST[nx].n,fmtMi(ST[nx].J-mi)+' mi',ST[nx].k);
 }
 
-function speak(text){
-  if(!sound||!('speechSynthesis' in window))return;
+function speak(text,force){
+  if((!sound&&!force)||!('speechSynthesis' in window))return;
   lastSpeak=Date.now();
-  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=.95;u.pitch=1.15;speechSynthesis.speak(u);}catch(e){}
+  try{
+    speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text),V=loadVoice(),v=findVoice(V);
+    if(v)try{u.voice=v;u.lang=v.lang;}catch(e){}
+    u.rate=V.rate;u.pitch=V.pitch;speechSynthesis.speak(u);
+  }catch(e){}
 }
 function events(){
   const lk=lookIdx();
@@ -704,7 +738,7 @@ let clearArmed=false;
 $('clearData').addEventListener('click',()=>{
   const b=$('clearData');
   if(!clearArmed){clearArmed=true;b.textContent='Tap again to erase everything saved';setTimeout(()=>{clearArmed=false;b.textContent='Erase saved places, spots and trips';},5000);return;}
-  try{['awty-recent','awty-trip','awty-spots','awty-likes'].forEach(k=>localStorage.removeItem(k));}catch(e){}
+  try{['awty-recent','awty-trip','awty-spots','awty-likes','awty-voice'].forEach(k=>localStorage.removeItem(k));}catch(e){}renderVoices();
   clearArmed=false;b.textContent='Erase saved places, spots and trips';trip=null;$('preview').hidden=true;renderRecent();showResume();status('Saved places, spots and trips erased from this phone.');
 });
 renderRecent();showResume();

@@ -148,6 +148,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .dlg{position:fixed;inset:0;background:#0d1430b3;display:grid;place-items:end center;padding:12px;z-index:10}
 .dlg .sheet{max-height:calc(100% - 8px)}
 .field input{margin-top:4px}
+.field select{margin-top:4px;width:100%;min-height:48px;padding:0 10px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:12px}
+#voiceCard{display:grid;gap:10px}#voiceCard[hidden]{display:none}#voiceCard .meta{margin:0}
 .field span{display:block}
 .picgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;margin-top:6px}
 .pic{height:52px;border:2px solid var(--line);border-radius:12px;background:#fff;display:grid;place-items:center;padding:0}
