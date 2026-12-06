@@ -817,7 +817,7 @@ gear.addEventListener('pointerdown',e=>{e.preventDefault();try{gear.setPointerCa
 gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMenu();}});
 gear.addEventListener('contextmenu',e=>e.preventDefault());
 $('closeMenu').addEventListener('click',()=>{$('menu').hidden=true;});
-$('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound)try{speechSynthesis.cancel();}catch(x){}});
+$('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound){Voice.stop();try{speechSynthesis.cancel();}catch(x){}}});
 document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.addEventListener('click',()=>{fspd=+b.dataset.s;document.querySelectorAll('#fakeCtl .seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(!arrived)playing=true;}));
 $('hereBtn').addEventListener('click',()=>{$('menu').hidden=true;if(!arrived){target=TOT;mi=TOT;}});
 $('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});
