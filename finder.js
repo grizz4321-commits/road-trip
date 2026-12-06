@@ -105,6 +105,10 @@ function bbox(g){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const r o
 
 /* ---------- source 1: map tiles ---------- */
 const POI_FUN={theme_park:['park',1200],zoo:['zoo',900],aquarium:['aqua',600],water_park:['waterpark',500],miniature_golf:['minigolf',120],stadium:['stadium',700],castle:['castle',500],monument:['monument',200],attraction:['attraction',200],playground:['playground',90],fire_station:['fire',60]};
+/* Old bulk-imported map points (fire halls, parks, schools…) were placed on whole arc-seconds, like 43°04′00″ 78°16′20″,
+   and often sit hundreds of feet from the real building. Tile coordinates keep about 0.02″, so a point on a whole second
+   in both directions is almost surely one of those rough points, not something you can see from the road. */
+const roughPoint=(lat,lon)=>{const f=v=>{const t=Math.abs(v)*3600;return Math.abs(t-Math.round(t))<.03;};return f(lat)&&f(lon);};
 const TREAT=[[/dunkin|donut|tim horton|krispy/i,'donut'],[/ice cream|creamery|custard|dairy queen|gelato|frozen yogurt|rita'?s|carvel|baskin|cold stone|sweet frog/i,'icecream'],[/mcdonald|burger king|wendy'?s|chick-fil-a|five guys/i,'burger']];
 async function tileSource(ix,acc){
   const {c,cum,total}=ix;
@@ -283,6 +287,7 @@ function tileCands(ix,T,fame){
     if(!sub)continue;
     if(['park','zoo','aqua','waterpark','minigolf','stadium','castle','monument','attraction','station'].includes(sub)&&!p.name)continue;
     const n=nearest(ix,p.lat,p.lon,lim);if(n.off>lim)continue;
+    if(roughPoint(p.lat,p.lon))continue;
     /* From the highway you can't see a fire station or a playground, even a close one. */
     if((sub==='fire'||sub==='playground')&&T.hw.some(h=>n.d>=h.d0-100&&n.d<=h.d1+100))continue;
     const side=sideAt(ix,p.lat,p.lon,n.d);
@@ -700,5 +705,5 @@ async function findStops(ix,durS,opts={}){
   res.partial=!res.failed&&(st.tiles==='failed'||st.details==='failed');
   return res;
 }
-return {findStops,SPOT,GROUP};
+return {findStops,SPOT,GROUP,roughPoint};
 })();

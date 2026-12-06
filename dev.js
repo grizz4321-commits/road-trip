@@ -37,7 +37,7 @@
       const fires=[...T.poi.values()].filter(p=>p.sub==='fire_station'||p.cls==='fire_station').map(p=>({p,n:nearest(ix,p.lat,p.lon,300)})).filter(x=>x.n.off<=250).sort((x,y)=>x.n.d-y.n.d);
       for(const {p,n} of fires){
         const hw=T.hw.some(h=>n.d>=h.d0-100&&n.d<=h.d1+100);
-        log(`  mi ${(n.d/MI).toFixed(1)}  ${Math.round(n.off)} m off  "${p.name||'(no name)'}"  ${p.lat.toFixed(5)},${p.lon.toFixed(5)}  old rule:${n.off<=90?'yes':'no'}  new rule:${n.off<=60&&!hw?'yes':'no'}${hw?' (highway)':''}`);
+        log(`  mi ${(n.d/MI).toFixed(1)}  ${Math.round(n.off)} m off  "${p.name||'(no name)'}"  ${p.lat.toFixed(5)},${p.lon.toFixed(5)}  rough point:${Finder.roughPoint(p.lat,p.lon)?'YES':'no'} (${(Math.abs(p.lat)*3600%1).toFixed(3)}″,${(Math.abs(p.lon)*3600%1).toFixed(3)}″)  old rule:${n.off<=90?'yes':'no'}  new rule:${n.off<=60&&!hw?'yes':'no'}${hw?' (highway)':''}`);
         try{
           const d=.0012,q=`[out:json][timeout:20];nwr["amenity"="fire_station"](${(p.lat-d).toFixed(5)},${(p.lon-d*1.4).toFixed(5)},${(p.lat+d).toFixed(5)},${(p.lon+d*1.4).toFixed(5)});out center tags;`;
           const r=await getJSON('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),{},25000);
