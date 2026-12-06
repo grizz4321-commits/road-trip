@@ -12,6 +12,8 @@ Live app: https://grizz4321-commits.github.io/road-trip/
 - `finder.js`: picks the things to spot (see below)
 - `mvt.js`: reads OpenStreetMap vector map tiles
 - `geo.js`: shared map math and safe network requests
+- `voice.js`, `tts-worker.js`: the built-in Heart voice (downloads once, makes each trip's lines ahead of time, falls back to the phone's voice)
+- `voice/`, `vendor/`: the voice model and the code that runs it on the phone (licenses in `vendor/NOTICE.md`)
 - `fonts/`: Fredoka and Nunito, self-hosted (SIL Open Font License, see the `*-OFL.txt` files)
 - `manifest.webmanifest`, `icon-*.png`: lets Android add the app to the home screen
 
@@ -26,6 +28,8 @@ Live app: https://grizz4321-commits.github.io/road-trip/
 | overpass-api.de (backups: maps.mail.ru, overpass.private.coffee) | Water towers and stoplights | Small boxes around the route |
 | en.wikipedia.org | How famous a place is | Points along the route, names of rivers crossed |
 | nominatim.openstreetmap.org (again) | State lines on long trips | A few points along the route |
+| This site (GitHub Pages) | The built-in Heart voice, downloaded once (about 105 MB) and kept on the phone | Nothing: every line is made on the phone |
+| google.com/maps (only when the 📍 on a stop is tapped) | Shows that stop on a map | That one stop's location |
 
 GPS positions during a trip never leave the phone. These are free community services meant for light use, which suits personal use. A public Play Store release should move to services with an account and usage terms that fit (for example Google Maps Platform).
 
@@ -36,6 +40,8 @@ GPS positions during a trip never leave the phone. These are free community serv
 - [ ] **Relay for shared limits.** Add a small relay (for example a free Cloudflare Worker) between phones and the services whose limits are shared by all users (address search, routing). It keeps everyone combined under the limits, remembers repeat answers, and holds paid-service keys out of sight. Lock it to this app and these services only, and keep no logs.
 - [ ] **App Store and Google Play.** Wrap this same app in one thin native shell that builds for both stores (built in the cloud, so no Mac is needed). Add native extras that the web can't do reliably: keeping the screen awake, GPS with the screen off, and better voices. Needs Apple's developer membership (yearly fee) and a Google Play developer account, a privacy policy, store listings and review. List it under Travel, not the Kids category.
 - [ ] **Name.** Pick the final app name.
+- [ ] **Voice license check.** The built-in voice's pronunciation step (`phonemizer.js`) contains eSpeak NG, which is GPL-3.0. That's fine for this open website; check it before a store release, or swap that step for one with a looser license.
+- [ ] **Faster voice.** Making lines uses one phone core. With the offline copy in place it can also turn on "cross-origin isolation", which lets the voice use several cores.
 
 ## How stops are picked
 

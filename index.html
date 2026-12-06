@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src https://nominatim.openstreetmap.org https://router.project-osrm.org https://tiles.openfreemap.org https://elevation-tiles-prod.s3.amazonaws.com https://overpass-api.de https://maps.mail.ru https://overpass.private.coffee https://en.wikipedia.org; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://tiles.openfreemap.org https://elevation-tiles-prod.s3.amazonaws.com https://overpass-api.de https://maps.mail.ru https://overpass.private.coffee https://en.wikipedia.org; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#24346b">
@@ -106,16 +106,19 @@
     <label class="field" for="voiceSel">Voice<select id="voiceSel"></select></label>
     <p class="meta mb">Talking speed</p>
     <div class="seg" role="group" aria-label="Talking speed" id="voiceRate"><button type="button" data-v="0.8">Slower</button><button type="button" data-v="0.95">Normal</button><button type="button" data-v="1.1">Faster</button></div>
-    <p class="meta mb">Voice pitch</p>
-    <div class="seg" role="group" aria-label="Voice pitch" id="voicePitch"><button type="button" data-v="0.9">Lower</button><button type="button" data-v="1.15">Normal</button><button type="button" data-v="1.35">Higher</button></div>
+    <div id="pitchRow"><p class="meta mb">Voice pitch</p>
+    <div class="seg" role="group" aria-label="Voice pitch" id="voicePitch"><button type="button" data-v="0.9">Lower</button><button type="button" data-v="1.15">Normal</button><button type="button" data-v="1.35">Higher</button></div></div>
     <button type="button" class="btn" id="voiceTest">Hear it</button>
-    <p class="meta mt0">Only a few voices? Your phone may have more: open its Settings and search for "Text-to-speech".</p>
+    <p class="meta mt0" id="voiceState" aria-live="polite"></p>
+    <button type="button" class="btn" id="voiceGet" hidden>Download it</button>
+    <p class="meta mt0">The phone's own voices are in the list too. Only a few? Open the phone's Settings and search for "Text-to-speech".</p>
   </section>
   <button type="button" class="btn primary big" id="planBtn" disabled>Plan the trip</button>
   <p class="status" id="status" aria-live="polite"></p>
   <section class="card" id="preview" hidden>
     <h2 id="pvTitle"></h2>
     <p class="meta" id="pvMeta"></p>
+    <p class="meta" id="pvVoice" aria-live="polite"></p>
     <ol class="stops" id="pvStops"></ol>
     <button type="button" class="btn add" id="addStop">+ Add your own stop</button>
     <details class="ideas" id="ideasBox" hidden><summary>More ideas along the way</summary><ol class="stops" id="pvIdeas"></ol></details>
@@ -187,9 +190,10 @@
   </div>
 </section>
 
-<script src="geo.js?v=6"></script>
-<script src="mvt.js?v=6"></script>
-<script src="finder.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="geo.js?v=7"></script>
+<script src="mvt.js?v=7"></script>
+<script src="finder.js?v=7"></script>
+<script src="voice.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

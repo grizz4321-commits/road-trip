@@ -62,8 +62,10 @@ const loadTrip=()=>cleanTrip(store.get('awty-trip',null));
 const RATES=[.8,.95,1.1],PITCHES=[.9,1.15,1.35];
 function loadVoice(){
   const o=store.get('awty-voice',{})||{};
-  return {uri:str(o.uri,300),name:str(o.name,200),rate:RATES.includes(o.rate)?o.rate:.95,pitch:PITCHES.includes(o.pitch)?o.pitch:1.15};
+  return {engine:o.engine==='phone'?'phone':'heart',uri:str(o.uri,300),name:str(o.name,200),rate:RATES.includes(o.rate)?o.rate:.95,pitch:PITCHES.includes(o.pitch)?o.pitch:1.15};
 }
+/* The built-in voice's own speeds for Slower / Normal / Faster. */
+const kSpeed=r=>r<.9?.85:r>1?1.15:1;
 function voiceList(){
   if(!('speechSynthesis' in window))return [];
   let all=[];try{all=speechSynthesis.getVoices()||[];}catch(e){}
@@ -73,12 +75,17 @@ function voiceList(){
 function findVoice(V){const L=voiceList();return (V.uri&&L.find(v=>v.voiceURI===V.uri))||(V.name&&L.find(v=>v.name===V.name))||null;}
 function renderVoices(){
   const L=voiceList(),sel=$('voiceSel'),V=loadVoice();
-  $('voiceCard').hidden=!('speechSynthesis' in window);
+  $('voiceCard').hidden=false;
   sel.replaceChildren();
-  const d=document.createElement('option');d.value='';d.textContent="Phone's usual voice";sel.append(d);
-  L.forEach((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=str(v.name,60)+(v.lang?' ('+str(v.lang,12)+')':'');sel.append(o);});
-  const cur=findVoice(V);sel.value=cur?String(L.indexOf(cur)):'';
+  const h=document.createElement('option');h.value='heart';h.textContent='Heart (built into the app)';sel.append(h);
+  if('speechSynthesis' in window){
+    const d=document.createElement('option');d.value='';d.textContent="Phone's usual voice";sel.append(d);
+    L.forEach((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=str(v.name,60)+(v.lang?' ('+str(v.lang,12)+')':'');sel.append(o);});
+  }
+  const cur=findVoice(V);sel.value=V.engine==='heart'?'heart':cur?String(L.indexOf(cur)):'';
   for(const [id,val] of [['voiceRate',V.rate],['voicePitch',V.pitch]])$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===val)));
+  $('pitchRow').hidden=V.engine==='heart';
+  voiceNote();
 }
 function saveVoice(ch){store.set('awty-voice',{...loadVoice(),...ch});renderVoices();}
 
@@ -110,11 +117,60 @@ function saveSpot(sp,old){
 }
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v,(key,val)=>key==='cum'?undefined:val));}catch(e){}}};
 /* Voice picker on the setup screen (needs store, so it starts here). */
-if('speechSynthesis' in window){renderVoices();try{speechSynthesis.addEventListener('voiceschanged',renderVoices);}catch(e){}}
-$('voiceSel').addEventListener('change',e=>{const v=voiceList()[+e.target.value];saveVoice(v?{uri:str(v.voiceURI,300),name:str(v.name,200)}:{uri:'',name:''});speak('Hi! I will tell you what to look for.',true);});
-$('voiceRate').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&RATES.includes(+b.dataset.v))saveVoice({rate:+b.dataset.v});});
+if('speechSynthesis' in window){try{speechSynthesis.addEventListener('voiceschanged',renderVoices);}catch(e){}}
+$('voiceSel').addEventListener('change',e=>{
+  if(e.target.value==='heart'){saveVoice({engine:'heart'});if(Voice.state==='off'||Voice.state==='failed')Voice.load();prepVoice();testVoice('Hi! I will tell you what to look for.');return;}
+  const v=voiceList()[+e.target.value];saveVoice({engine:'phone',...(v?{uri:str(v.voiceURI,300),name:str(v.name,200)}:{uri:'',name:''})});speak('Hi! I will tell you what to look for.',true);
+});
+$('voiceRate').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&RATES.includes(+b.dataset.v)){saveVoice({rate:+b.dataset.v});prepVoice();}});
 $('voicePitch').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&PITCHES.includes(+b.dataset.v))saveVoice({pitch:+b.dataset.v});});
-$('voiceTest').addEventListener('click',()=>speak("Look out your window! Here comes a really long bridge! What can you see down below?",true));
+$('voiceTest').addEventListener('click',()=>testVoice("Look out your window! Here comes a really long bridge! What can you see down below?"));
+$('voiceGet').addEventListener('click',()=>{Voice.load();});
+/* Try the voice. With the built-in voice it also shows how long this phone takes to make a line. */
+let testNote='';
+async function testVoice(text){
+  const V=loadVoice();
+  if(V.engine!=='heart'||Voice.state!=='ready'){testNote='';speak(text,true);return;}
+  testNote='Making it…';voiceNote();
+  const r=await Voice.sayNow(text,kSpeed(V.rate));
+  testNote=r?(r.ms?`This phone took ${(r.ms/1000).toFixed(1)} s to make ${r.sec.toFixed(1)} s of talking.`:''):'That did not work, so the phone\'s voice will talk instead.';
+  if(!r||r.silent)speak(text,true);
+  voiceNote();
+}
+function voiceNote(){
+  const V=loadVoice(),st=Voice.state,n=$('voiceState'),g=$('voiceGet');
+  if(V.engine!=='heart'){n.textContent='';g.hidden=true;return;}
+  g.hidden=!(st==='off'||st==='failed');g.textContent=st==='failed'?'Try again':`Download it (about ${Voice.MB} MB)`;
+  n.textContent=st==='ready'?'The Heart voice is on this phone and ready.'+(testNote?' '+testNote:'')
+    :st==='loading'?`Downloading the Heart voice: ${Voice.pct}%. This happens once; the phone's voice talks until it's done.`
+    :st==='failed'?"The Heart voice didn't load, so the phone's voice will talk for now."
+    :`The Heart voice is a one-time download of about ${Voice.MB} MB. Wi-Fi is best. Until then the phone's voice talks.`;
+}
+/* Every line this trip will say, in the order it will be heard, so the built-in voice can make them ahead of time. */
+const startLine=()=>`Let's go to ${trip.to}! Watch for ${trip.stops.length?trip.stops.length+' fun things on the way':'the road'}.`;
+function tripLines(){
+  if(!trip)return [];
+  const ev=[...trip.stops.map(s=>[s.m,'Look out your window! '+s.look]),...(trip.lights||[]).map((l,i,a)=>i===0||l-a[i-1]>.3?[l,`Stoplight number ${i+1}! Is it red or green?`]:null).filter(Boolean),[trip.total/2,"We're halfway there!"]];
+  ev.sort((a,b)=>a[0]-b[0]);
+  return [startLine(),...ev.map(e=>e[1]),`Almost there! Look for ${trip.to}!`,`We made it to ${trip.to}!`,"Ooh, a detour! Let's see where we go!","We're back on our road!"];
+}
+let prepT=null;
+function prepVoice(){clearTimeout(prepT);prepT=setTimeout(()=>{const V=loadVoice();if(V.engine==='heart'&&trip)Voice.prepare(tripLines(),kSpeed(V.rate));voiceLinesNote();},400);}
+function voiceLinesNote(){
+  const p=$('pvVoice');if(!p)return;const V=loadVoice(),c=Voice.count();
+  p.textContent=V.engine!=='heart'||!trip||!c.all?'':Voice.state==='ready'?(c.ready>=c.all?'Heart voice: all lines ready.':`Heart voice: getting lines ready, ${c.ready} of ${c.all}. You can start any time; the phone's voice fills in until they're done.`)
+    :Voice.state==='loading'?`Heart voice: downloading, ${Voice.pct}%.`:'';
+}
+Voice.on(()=>{voiceNote();voiceLinesNote();});
+renderVoices();
+/* Sound can only start after a tap, so wake the built-in voice's speaker on the first one. */
+document.addEventListener('pointerdown',()=>Voice.unlock(),{capture:true,passive:true});
+/* Built-in voice: load the copy already on the phone; download it on its own only when not on mobile data. */
+if(loadVoice().engine==='heart')Voice.checkCached().then(have=>{
+  if(have)return;const c=navigator.connection;
+  if(c&&(c.saveData||c.type==='cellular'))return;
+  Voice.load();
+});
 
 /* ---------- geography helpers ---------- */
 function here(timeout=15000){
@@ -245,6 +301,11 @@ function stopRow(s,buttons){
   const li=el('li'),sp=el('span');
   const sub=[s.full&&s.full!==s.n?s.full:'',s.c?'your spot':'','mile '+Math.round(s.m)].filter(Boolean).join(' · ');
   sp.append(el('b',null,s.n),el('small',null,sub));li.append(icon(s.k),sp);
+  /* Where is it? Opens the spot in the phone's map app so a parent can check it before the trip. */
+  if(okLL(s.lat,s.lon)&&s.sub!=='game'){
+    const a=el('a','x where','📍');a.href=`https://www.google.com/maps/search/?api=1&query=${s.lat.toFixed(6)},${s.lon.toFixed(6)}`;
+    a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.setAttribute('aria-label','See '+s.n+' on a map');li.append(a);
+  }
   buttons.forEach(([txt,label,fn])=>{const b=el('button','x',txt);b.type='button';b.setAttribute('aria-label',label);b.addEventListener('click',fn);li.append(b);});
   return li;
 }
@@ -252,7 +313,7 @@ function showPreview(scroll=true){
   $('preview').hidden=false;
   $('pvTitle').textContent='Trip to '+trip.to;
   const nl=(trip.lights||[]).length;
-  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. `+(finding&&!trip.stops.length?'Looking for things to spot…':`${trip.stops.length} things to spot (at least one every ${everyMi()} mile${everyMi()===1?'':'s'})${finding?', still looking…':'.'} Tap ✎ to rename one, × to drop it.`)+(nl?` Stoplight game: ${nl} stoplight${nl>1?'s':''} to count.`:'');
+  $('pvMeta').textContent=`${Math.round(trip.total)} miles, about ${fmtDur(trip.dur)} of driving. `+(finding&&!trip.stops.length?'Looking for things to spot…':`${trip.stops.length} things to spot (at least one every ${everyMi()} mile${everyMi()===1?'':'s'})${finding?', still looking…':'.'} Tap 📍 to see one on a map, ✎ to rename it, × to drop it.`)+(nl?` Stoplight game: ${nl} stoplight${nl>1?'s':''} to count.`:'');
   const ol=$('pvStops');ol.replaceChildren();
   trip.stops.forEach((s,i)=>ol.append(stopRow(s,[
     ['✎','Edit '+s.n,()=>openDlg(i)],
@@ -262,6 +323,7 @@ function showPreview(scroll=true){
   ideas.forEach((s,i)=>il.append(stopRow(s,[['+','Add '+s.n,()=>{if(trip.stops.length>=MAXS)return;touched=true;ideas.splice(i,1);trip.stops.push(s);trip.stops.sort((a,b)=>a.m-b.m);like(s.sub,.5);showPreview(false);}]])));
   $('ideasBox').hidden=!ideas.length;
   if(scroll)$('preview').scrollIntoView({behavior:'smooth',block:'start'});
+  if(!finding)prepVoice();else voiceLinesNote();
 }
 function renderPics(){
   const g=$('picGrid');g.replaceChildren();
@@ -360,7 +422,8 @@ function enterKids(fresh){
   keepAwake();
   if(mode==='gps')startGPS();
   build();
-  if(fresh)speak(`Let's go to ${trip.to}! Watch for ${trip.stops.length?trip.stops.length+' fun things on the way':'the road'}.`);
+  prepVoice();
+  if(fresh)speak(startLine());
 }
 function exitKids(){
   stopGPS();playing=false;
@@ -695,8 +758,12 @@ function update(p){
 }
 
 function speak(text,force){
-  if((!sound&&!force)||!('speechSynthesis' in window))return;
+  if(!sound&&!force)return;
   lastSpeak=Date.now();
+  const V0=loadVoice();
+  if(V0.engine==='heart'&&Voice.play(text,kSpeed(V0.rate))){try{speechSynthesis.cancel();}catch(e){}return;}
+  Voice.stop();
+  if(!('speechSynthesis' in window))return;
   try{
     speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text),V=loadVoice(),v=findVoice(V);
     if(v)try{u.voice=v;u.lang=v.lang;}catch(e){}
@@ -768,6 +835,7 @@ $('clearData').addEventListener('click',()=>{
   const b=$('clearData');
   if(!clearArmed){clearArmed=true;b.textContent='Tap again to erase everything saved';setTimeout(()=>{clearArmed=false;b.textContent='Erase saved places, spots and trips';},5000);return;}
   try{['awty-recent','awty-trip','awty-spots','awty-likes','awty-voice','awty-every'].forEach(k=>localStorage.removeItem(k));}catch(e){}renderVoices();$('every').value='5';
+  Voice.prepare([],1);
   clearArmed=false;b.textContent='Erase saved places, spots and trips';trip=null;$('preview').hidden=true;renderRecent();showResume();status('Saved places, spots and trips erased from this phone.');
 });
 renderRecent();showResume();

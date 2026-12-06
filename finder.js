@@ -104,7 +104,7 @@ function inPoly(x,y,f){if(x<f.bb[0]||x>f.bb[2]||y<f.bb[1]||y>f.bb[3])return fals
 function bbox(g){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const r of g)for(const [x,y] of r){if(x<a)a=x;if(y<b)b=y;if(x>c)c=x;if(y>d)d=y;}return [a,b,c,d];}
 
 /* ---------- source 1: map tiles ---------- */
-const POI_FUN={theme_park:['park',1200],zoo:['zoo',900],aquarium:['aqua',600],water_park:['waterpark',500],miniature_golf:['minigolf',120],stadium:['stadium',700],castle:['castle',500],monument:['monument',200],attraction:['attraction',200],playground:['playground',90],fire_station:['fire',90]};
+const POI_FUN={theme_park:['park',1200],zoo:['zoo',900],aquarium:['aqua',600],water_park:['waterpark',500],miniature_golf:['minigolf',120],stadium:['stadium',700],castle:['castle',500],monument:['monument',200],attraction:['attraction',200],playground:['playground',90],fire_station:['fire',60]};
 const TREAT=[[/dunkin|donut|tim horton|krispy/i,'donut'],[/ice cream|creamery|custard|dairy queen|gelato|frozen yogurt|rita'?s|carvel|baskin|cold stone|sweet frog/i,'icecream'],[/mcdonald|burger king|wendy'?s|chick-fil-a|five guys/i,'burger']];
 async function tileSource(ix,acc){
   const {c,cum,total}=ix;
@@ -112,7 +112,7 @@ async function tileSource(ix,acc){
   if(near.length>450){z=13;near=MVT.tilesNear(c,cum,13,250,4000);}
   if(near.length>450)near=near.filter((t,i)=>i%Math.ceil(near.length/450)===0);
   const wz=total>300000?10:11,wide=MVT.tilesNear(c,cum,wz,6000,400);
-  const T={z,bnd:[],ww:[],ws:[],wp:[],br:[],tun:[],rail:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
+  const T={z,bnd:[],ww:[],ws:[],wp:[],br:[],tun:[],rail:[],hw:[],poi:new Map(),place:new Map(),lc:new Map(),bld:new Map(),park:[],air:[],peak:[],wname:[]};
   const inTile=(tl,lat,lon)=>{const x=MVT.lon2x(lon,tl.z)-tl.x,y=MVT.lat2y(lat,tl.z)-tl.y;return x>=0&&x<1&&y>=0&&y<1;};
   const nm=p=>str(p['name:en'],80)||str(p.name,80);
   const addPlace=(p,ll,src)=>{
@@ -144,6 +144,8 @@ async function tileSource(ix,acc){
       const p=f.p;if(f.t!==2)continue;
       for(const part of f.g){
         const g=part.map(MVT.toLL(tl.z,tl.x,tl.y,f.e));
+        /* Stretches where we're on a highway: small things beside it are hidden behind ramps, walls and trees. */
+        if((p.class==='motorway'||(p.class==='trunk'&&+p.expressway===1))&&+p.ramp!==1){const r=onRoute(ix,g,25);if(r&&r.len>40)T.hw.push({d0:r.d,d1:r.d+r.len});}
         if(p.class==='rail'&&p.brunnel!=='tunnel'&&p.service!=='yard'&&p.service!=='siding'&&p.service!=='spur'){
           for(const x of crossings(ix,g))if(inTile(tl,x.lat,x.lon))T.rail.push({d:x.d,lat:x.lat,lon:x.lon,up:p.brunnel==='bridge'});
         }else if((p.brunnel==='bridge'||p.brunnel==='tunnel')&&!['path','track','rail','transit','ferry'].includes(p.class)){
@@ -281,10 +283,14 @@ function tileCands(ix,T,fame){
     if(!sub)continue;
     if(['park','zoo','aqua','waterpark','minigolf','stadium','castle','monument','attraction','station'].includes(sub)&&!p.name)continue;
     const n=nearest(ix,p.lat,p.lon,lim);if(n.off>lim)continue;
+    /* From the highway you can't see a fire station or a playground, even a close one. */
+    if((sub==='fire'||sub==='playground')&&T.hw.some(h=>n.d>=h.d0-100&&n.d<=h.d1+100))continue;
     const side=sideAt(ix,p.lat,p.lon,n.d);
     /* House rule: when there's a donut stop to pick, Tim Hortons always wins over Dunkin'. */
     const pref=sub==='donut'&&/tim horton/i.test(p.name)?3:0;
-    out.push(mk(sub,p.name,n.d,{prec:true,side,bonus:1-2*n.off/lim+pref,lat:p.lat,lon:p.lon,r:Math.max(150,lim),why:`${Math.round(n.off)}m from road`}));
+    /* A fire station with no name on the map is often an old or doubtful entry. */
+    const doubt=sub==='fire'&&!p.name?-1.5:0;
+    out.push(mk(sub,p.name,n.d,{prec:true,side,bonus:1-2*n.off/lim+pref+doubt,lat:p.lat,lon:p.lon,r:Math.max(150,lim),why:`${Math.round(n.off)}m from road`}));
   }
   /* Towns: big ones count from farther away; driving right through counts most. */
   for(const p of T.place.values()){
