@@ -65,12 +65,14 @@ const Voice=(()=>{
     try{if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ctx=new AC({sampleRate:SR});}if(ctx.state==='suspended')ctx.resume();}catch(e){}
   }
   function stop(){try{if(src){src.onended=null;src.stop();}}catch(e){}src=null;}
-  function playPcm(pcm){
-    unlock();if(!ctx||ctx.state!=='running')return false;
-    try{stop();const b=ctx.createBuffer(1,pcm.length,SR);b.copyToChannel(pcm,0);src=ctx.createBufferSource();src.buffer=b;src.connect(ctx.destination);src.start();return true;}catch(e){return false;}
+  /* Returns how many seconds it will talk, or 0 if it couldn't play. onEnd runs when it finishes on its own. */
+  function playPcm(pcm,onEnd){
+    unlock();if(!ctx||ctx.state!=='running')return 0;
+    try{stop();const b=ctx.createBuffer(1,pcm.length,SR);b.copyToChannel(pcm,0);const s=ctx.createBufferSource();src=s;s.buffer=b;s.connect(ctx.destination);
+      s.onended=()=>{if(src===s)src=null;if(onEnd)onEnd();};s.start();return pcm.length/SR;}catch(e){return 0;}
   }
-  /* Play a line if it's ready; false means "use the phone's voice this time". */
-  function play(text,speed){const p=mem.get(key(text,speed));return p?playPcm(p):false;}
+  /* Play a line if it's ready; 0 means "use the phone's voice this time". */
+  function play(text,speed,onEnd){const p=mem.get(key(text,speed));return p?playPcm(p,onEnd):0;}
   /* Make and play one line right now (the "Hear it" button). Resolves with how long it took. */
   async function sayNow(text,speed){
     unlock();

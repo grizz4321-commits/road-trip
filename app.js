@@ -13,7 +13,8 @@ const rng=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/214748
 /* Most stops one trip can hold (a stop every mile on a long drive). */
 const MAXS=150;
 const KINDS=new Set(['home','town','city','bridge','tower','wind','lake','plane','stadium','peak','castle','light','fun','goal','barn','food','train','tunnel','sign','park','heart','shop','star','gas','signal','donut','ice','fire','field']);
-const DRIVERS=['pup','kitty','dino'];
+const DRIVERS=['dino','pup','kitty','monkey','giraffe'];
+const DNAME={dino:'Dino',pup:'Pup',kitty:'Kitty',monkey:'Monkey',giraffe:'Giraffe'};
 const MAXPTS=20000;
 /* Everything read back from storage or from the internet is checked here before use. */
 function cleanPlace(p){
@@ -54,7 +55,7 @@ function cleanTrip(t){
     dur:fin(t.dur,1,1e7)?t.dur:total*65,stops,dets,lights,ls:Number.isInteger(t.ls)&&t.ls>=0&&t.ls<=lights.length?t.ls:0,mi:fin(t.mi,0,40000)?t.mi:0,
     mps:fin(t.mps,.5,80)?t.mps:Math.max(.5,Math.min(80,total*MI/(fin(t.dur,1,1e7)?t.dur:total*65))),
     mode:t.mode==='fake'||t.mode==='gps'?t.mode:null,
-    half:t.half===true,almost:t.almost===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'pup'};
+    half:t.half===true,almost:t.almost===true,arrived:t.arrived===true,trav:DRIVERS.includes(t.trav)?t.trav:'dino',ride:t.ride==='jeep'?'jeep':'car'};
 }
 const loadRecent=()=>(Array.isArray(store.get('awty-recent',[]))?store.get('awty-recent',[]):[]).map(cleanPlace).filter(Boolean).slice(0,6);
 const loadTrip=()=>cleanTrip(store.get('awty-trip',null));
@@ -147,12 +148,13 @@ function voiceNote(){
     :`The Heart voice is a one-time download of about ${Voice.MB} MB. Wi-Fi is best. Until then the phone's voice talks.`;
 }
 /* Every line this trip will say, in the order it will be heard, so the built-in voice can make them ahead of time. */
-const startLine=()=>`Let's go to ${trip.to}! Watch for ${trip.stops.length?trip.stops.length+' fun things on the way':'the road'}.`;
+const startLine=()=>`Let's go to ${trip.to}! Watch for ${trip.stops.length?trip.stops.length+' fun things on the way':'the road'}.${ride==='jeep'?" Let's pick up all our friends!":''}`;
+const arriveLine=()=>`We made it to ${trip.to}!${ride==='jeep'?' Everybody made it!':''}`;
 function tripLines(){
   if(!trip)return [];
-  const ev=[...trip.stops.map(s=>[s.m,'Look out your window! '+s.look]),...(trip.lights||[]).map((l,i,a)=>i===0||l-a[i-1]>.3?[l,`Stoplight number ${i+1}! Is it red or green?`]:null).filter(Boolean),[trip.total/2,"We're halfway there!"]];
+  const PK=pickups(),ev=[...trip.stops.map(s=>[s.m,stopLine(s,PK)]),...(trip.lights||[]).map((l,i,a)=>i===0||l-a[i-1]>.3?[l,`Stoplight number ${i+1}! Is it red or green?`]:null).filter(Boolean),[trip.total/2,"We're halfway there!"]];
   ev.sort((a,b)=>a[0]-b[0]);
-  return [startLine(),...ev.map(e=>e[1]),`Almost there! Look for ${trip.to}!`,`We made it to ${trip.to}!`,"Ooh, a detour! Let's see where we go!","We're back on our road!"];
+  return [startLine(),...ev.map(e=>e[1]),`Almost there! Look for ${trip.to}!`,arriveLine(),"Ooh, a detour! Let's see where we go!","We're back on our road!"];
 }
 let prepT=null;
 function prepVoice(){clearTimeout(prepT);prepT=setTimeout(()=>{const V=loadVoice();if(V.engine==='heart'&&trip)Voice.prepare(tripLines(),kSpeed(V.rate));voiceLinesNote();},400);}
@@ -182,8 +184,9 @@ function here(timeout=15000){
 let lastLoc=null;
 
 /* ---------- setup screen ---------- */
-let dest=null,from=null,trav=store.get('awty-driver','pup'),trip=null;
-if(!DRIVERS.includes(trav))trav='pup';
+let dest=null,from=null,trav=store.get('awty-driver','dino'),ride=store.get('awty-ride','car'),trip=null;
+if(!DRIVERS.includes(trav))trav='dino';
+if(ride!=='jeep')ride='car';
 const statusEl=$('status');
 function status(msg,err){statusEl.textContent=msg||'';statusEl.className='status'+(err?' err':'');}
 
@@ -211,10 +214,19 @@ function showResults(ul,list,onPick){
     li.appendChild(b);ul.appendChild(li);
   });
 }
+/* A name that fits the kids' screen: no "(…)" and cut at a whole word. */
+function shortName(s){
+  s=String(s||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim();if(s.length<=26)return s;
+  const c=s.slice(0,27),i=c.lastIndexOf(' ');return (i>=8?c.slice(0,i):s.slice(0,26)).replace(/[\s,;:–-]+$/,'');
+}
+/* One destination at a time: once picked, the search and recent places step aside until "Change". */
 function pickDest(p){
-  dest=p;$('destPicked').hidden=false;$('destFull').textContent=p.full;$('nick').value=p.nick||p.name;
+  dest=p;$('destSearch').hidden=true;$('destPicked').hidden=false;$('destTitle').textContent=p.nick||p.name;$('destFull').textContent=p.full;$('nick').value=p.nick||shortName(p.name);
   $('preview').hidden=true;syncPlan();
 }
+$('destChange').addEventListener('click',()=>{
+  dest=null;$('destPicked').hidden=true;$('destSearch').hidden=false;$('destRes').replaceChildren();$('destQ').value='';$('preview').hidden=true;syncPlan();$('destQ').focus();
+});
 function syncPlan(){
   const other=document.querySelector('input[name=from]:checked').value==='other';
   $('planBtn').disabled=!dest||(other&&!from);
@@ -222,6 +234,7 @@ function syncPlan(){
 function renderRecent(){
   const rec=loadRecent(),box=$('recent');box.replaceChildren();
   rec.forEach(p=>{const b=el('button','chip',p.nick);b.type='button';b.addEventListener('click',()=>{$('destRes').replaceChildren();pickDest(p);});box.appendChild(b);});
+  $('recentBox').hidden=!rec.length;
   $('clearData').hidden=!rec.length&&!store.get('awty-trip',null)&&!loadSpots().length&&!store.get('awty-likes',null);
 }
 $('destForm').addEventListener('submit',async e=>{
@@ -237,8 +250,41 @@ $('fromForm').addEventListener('submit',async e=>{
 document.querySelectorAll('input[name=from]').forEach(r=>r.addEventListener('change',()=>{$('fromOther').hidden=document.querySelector('input[name=from]:checked').value!=='other';syncPlan();}));
 document.querySelectorAll('.trv').forEach(b=>{
   b.setAttribute('aria-pressed',String(b.dataset.t===trav));
-  b.addEventListener('click',()=>{trav=b.dataset.t;store.set('awty-driver',trav);document.querySelectorAll('.trv').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));});
+  b.addEventListener('click',()=>{if(!DRIVERS.includes(b.dataset.t))return;trav=b.dataset.t;store.set('awty-driver',trav);document.querySelectorAll('.trv').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderRides();prepVoice();});
 });
+document.querySelectorAll('.ride').forEach(b=>b.addEventListener('click',()=>{ride=b.dataset.r==='jeep'?'jeep':'car';store.set('awty-ride',ride);renderRides();prepVoice();}));
+/* Safari jeep: the driver up front and friends behind, nearest seat first. Built only from fixed names. */
+const SEATS=[[-24,-17],[-35,-27],[-46,-17],[-57,-27]];
+function jeepSvg(drv,riders,hop){
+  const s=.84;let h='<use href="#jeepback"/>';
+  /* Back bench (higher) first, so the front bench sits in front of it. */
+  for(const i of [3,1,2,0]){
+    if(i>=riders.length||!DRIVERS.includes(riders[i]))continue;const [cx,cy]=SEATS[i];
+    h+=`<g${i===hop?' class="hop"':''}><use href="#h-${riders[i]}" transform="translate(${(cx+5*s).toFixed(2)},${(cy+21*s).toFixed(2)}) scale(${s})"/></g>`;
+  }
+  return h+`<use href="#h-${DRIVERS.includes(drv)?drv:'dino'}" transform="translate(0,2)"/><use href="#jeepbody"/>`;
+}
+function renderRides(){
+  $('rideCar').innerHTML=`<use href="#t-${trav}"/>`; /* fixed names only */
+  $('rideJeep').innerHTML=jeepSvg(trav,DRIVERS.filter(d=>d!==trav),-1);
+  document.querySelectorAll('.ride').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.r===ride)));
+}
+renderRides();
+/* Who hops into the jeep where: the other four, at stops spread over the trip (the last about four-fifths of the way).
+   With no stops they ride from the start. */
+function pickups(){
+  const out=new Map();if(ride!=='jeep'||!trip)return out;
+  const mids=trip.stops.filter(s=>s.m<trip.total),others=DRIVERS.filter(d=>d!==trav);
+  others.forEach((a,k)=>{const st=mids.length?mids[Math.min(mids.length-1,Math.floor((k+1)*mids.length/(others.length+1)))]:null;if(!out.has(st))out.set(st,[]);out.get(st).push(a);});
+  return out;
+}
+const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+function stopLine(st,PK){
+  const names=PK.get(st);let t='Look out your window! '+st.look;
+  if(names){const all=[...PK.values()].flat(),last=names.includes(all[all.length-1]);t+=` ${andList(names.map(n=>DNAME[n]))} hopped into the jeep!${last?' Everybody is here!':''}`;}
+  return t;
+}
+function aboard(PK,at){const a=[];for(const [st,names] of PK)if(!st||at>=st.m-.001)a.push(...names);return a;}
 
 
 $('planBtn').addEventListener('click',async()=>{
@@ -250,14 +296,22 @@ $('planBtn').addEventListener('click',async()=>{
     status('Finding the route…');
     if(!okLL(start[0],start[1])||!okLL(dest.lat,dest.lon))throw new Error('That place has no usable location. Try another search.');
     const ll=(lat,lon)=>lon.toFixed(6)+','+lat.toFixed(6);
-    const r=await getJSON(`https://router.project-osrm.org/route/v1/driving/${ll(start[0],start[1])};${ll(dest.lat,dest.lon)}?overview=full&geometries=geojson`,{},25000);
+    const r=await getJSON(`https://router.project-osrm.org/route/v1/driving/${ll(start[0],start[1])};${ll(dest.lat,dest.lon)}?overview=full&geometries=geojson&annotations=duration`,{},25000);
     const rt=r&&Array.isArray(r.routes)&&r.routes[0],gc=rt&&rt.geometry&&rt.geometry.coordinates;
     if(!Array.isArray(gc)||gc.length<2||!fin(rt.duration,0,1e7))throw new Error('No driving route found to that place.');
     const c=thin(gc.filter(q=>Array.isArray(q)&&okLL(q[1],q[0])).map(q=>[q[1],q[0]]));
     if(c.length<2)throw new Error('No driving route found to that place.');
     const cum=cumOf(c),ix=routeIndex(c,cum);planIx=ix;
-    const nick=($('nick').value.trim()||dest.name).slice(0,26),gen=++planGen;
-    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,mps:fin(rt.distance,1,1e8)&&rt.duration>0?rt.distance/rt.duration:undefined,stops:[],mi:0,mode:null,half:false,arrived:false,trav});
+    /* Driving time along the route (from the routing service), so call-outs can be spaced in seconds, not just miles. */
+    let timeAt=null;
+    const an=rt.legs&&rt.legs[0]&&rt.legs[0].annotation&&rt.legs[0].annotation.duration;
+    if(Array.isArray(an)&&an.length===gc.length-1&&an.every(v=>fin(v,0,1e5))&&gc.every(q=>Array.isArray(q)&&okLL(q[1],q[0]))){
+      const rc=cumOf(gc.map(q=>[q[1],q[0]])),tt=[0];for(let i=0;i<an.length;i++)tt.push(tt[i]+an[i]);
+      const k=rc[rc.length-1]/Math.max(1,cum[cum.length-1]);
+      timeAt=d=>{const x=Math.max(0,Math.min(rc[rc.length-1],d*k));let lo=0,hi=rc.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(rc[m]<=x)lo=m;else hi=m;}return tt[lo]+(x-rc[lo])/((rc[hi]-rc[lo])||1)*(tt[hi]-tt[lo]);};
+    }
+    const nick=($('nick').value.trim()||shortName(dest.name)).slice(0,26),gen=++planGen;
+    trip=cleanTrip({to:nick,full:dest.full,dest:[dest.lat,dest.lon],c,total:Math.max(.01,cum[cum.length-1]/MI),dur:rt.duration||1,mps:fin(rt.distance,1,1e8)&&rt.duration>0?rt.distance/rt.duration:undefined,stops:[],mi:0,mode:null,half:false,arrived:false,trav,ride});
     if(!trip)throw new Error('That route could not be used. Try again.');
     const rec=loadRecent().filter(p=>Math.abs(p.lat-dest.lat)+Math.abs(p.lon-dest.lon)>.0005);
     rec.unshift(cleanPlace({nick,name:dest.name,full:dest.full,lat:dest.lat,lon:dest.lon}));store.set('awty-recent',rec.slice(0,6));renderRecent();
@@ -275,7 +329,7 @@ $('planBtn').addEventListener('click',async()=>{
     };
     const L=loadLikes();let found=null;
     repick=()=>{};
-    try{found=await Finder.findStops(ix,rt.duration,{customs,adj:L.adj,nick:nickFinder(L),every:everyMi,onUpdate:apply});}catch(e){found=null;}
+    try{found=await Finder.findStops(ix,rt.duration,{customs,adj:L.adj,nick:nickFinder(L),every:everyMi,timeAt,onUpdate:apply});}catch(e){found=null;}
     if(gen!==planGen)return;
     finding=false;
     if(found)apply(found);else showPreview(false);
@@ -395,7 +449,7 @@ const EDGE=10; /* miles from the planned road that reach the edge of the screen 
 const curDet=()=>{const d=trip&&trip.dets&&trip.dets[trip.dets.length-1];return d&&d.to==null?d:null;};
 
 function startTrip(m){
-  trip.mode=m;trip.mi=0;trip.ls=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;
+  trip.mode=m;trip.mi=0;trip.ls=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;trip.trav=trav;trip.ride=ride;
   store.set('awty-trip',trip);
   enterKids(true);
 }
@@ -407,11 +461,12 @@ function layoutTrip(){
   ST=[{n:'Start',k:'home',J:0,m:0},...trip.stops.filter(s=>!s.skip&&s.m<TOT),{n:trip.to,k:'goal',J:TOT,m:TOT}];
   /* Call out each stop about 150 feet before it, and keep its banner up a little after. */
   for(let i=1;i<ST.length-1;i++){ST[i].wb=LEAD;ST[i].wa=Math.min(.15,Math.max(.05,(ST[i+1].J-ST[i].J)*.5));}
-  hudKey='';
+  PKS=pickups();hudKey='';
 }
+let PKS=new Map();
 const skipSig=()=>trip.stops.map(s=>s.skip?1:0).join('');
 function enterKids(fresh){
-  mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;
+  mode=trip.mode;mi=target=trip.mi||0;arriveHits=0;arrived=!!trip.arrived;trav=trip.trav||trav;ride=trip.ride||ride;
   tripGen++;offHits=0;jumpHits=0;lastAccept=0;banner=null;lastProj=null;still=null;curO=0;
   layoutTrip();
   $('setup').hidden=true;$('kids').hidden=false;$('menu').hidden=true;
@@ -632,6 +687,24 @@ function build(){
     if(anc==='middle')lx=Math.max(12+w/2,Math.min(W-12-w/2,lx));
     return {st,p,cx,cy,lx,ly,anc,rad,name,w,lab:!tall||last};
   });
+  /* Dots never sit on top of each other or a picture: one that would moves off to the side of the road, on a little post. */
+  if(dense){
+    const placed=B.filter(b=>!b.dot).map(b=>[b.cx,b.cy,b.rad+6]);
+    B.forEach(b=>{
+      if(!b.dot)return;
+      const R0=b.rad+2.5,len=Math.hypot(b.p.dx,b.p.dy)||1,nx=-b.p.dy/len,ny=b.p.dx/len,step=2*R0+4;
+      /* Try the road itself, then further and further to either side; if nothing is clear, take the roomiest spot. */
+      let best=null;
+      for(const k of [0,1,-1,2,-2,3,-3,4,-4,5,-5]){
+        const x=Math.max(R0+2,Math.min(W-R0-2,b.p.x+nx*k*step)),y=Math.max(R0+2,Math.min(H-R0-2,b.p.y+ny*k*step));
+        const room=Math.min(...placed.map(([px,py,pr])=>Math.hypot(px-x,py-y)-pr-R0-2),1e9);
+        if(!best||room>best.room)best={x,y,k,room};
+        if(room>=0)break;
+      }
+      b.cx=best.x;b.cy=best.y;b.off=best.k!==0;
+      placed.push([b.cx,b.cy,R0]);
+    });
+  }
   const rand=rng(4242+drawn.length*97+Math.round(TOT));
   let h=`<rect width="${W}" height="${H}" fill="url(#gsky)"/>`;
   for(let i=0;i<22;i++)h+=`<circle class="sk" cx="${f1(rand()*W)}" cy="${f1(8+rand()*hz*.85)}" r="${f1(.7+rand()*1.1)}"/>`;
@@ -658,7 +731,7 @@ function build(){
     trees.push([x,y,ts,rand()<.45?'pine':'tree']);
   }
   trees.sort((a,b)=>a[1]-b[1]).forEach(t=>{h+=`<use href="#${t[3]}" transform="translate(${f1(t[0])},${f1(t[1])}) scale(${t[2].toFixed(2)})"/>`;});
-  B.forEach(b=>{if(!b.dot)h+=`<line class="post${b.st.skip?' skip':''}" x1="${f1(b.p.x)}" y1="${f1(b.p.y)}" x2="${f1(b.cx)}" y2="${f1(b.cy)}"/>`;});
+  B.forEach(b=>{if(!b.dot||b.off)h+=`<line class="post${b.st.skip?' skip':''}" x1="${f1(b.p.x)}" y1="${f1(b.p.y)}" x2="${f1(b.cx)}" y2="${f1(b.cy)}"/>`;});
   const d='M'+pts.map(q=>f1(q[0])+' '+f1(q[1])).join('L');
   h+=`<path class="re" d="${d}" stroke-width="${f1(rw+6)}"/><path class="rd" d="${d}" stroke-width="${f1(rw)}"/><path class="rc" d="${d}"/><path id="trail" class="tr" d="${d}" stroke-width="${f1(rw*.42)}" stroke-dasharray="0 ${f1(G.main.L+20)}"/><g id="sides"></g>`;
   B.forEach((b,i)=>{
@@ -667,7 +740,8 @@ function build(){
     h+=`<g transform="translate(${f1(b.cx)},${f1(b.cy)})"><g class="bd${b.st.skip?' skip':''}" id="bd${i}"><circle class="ring" r="${f1(b.rad+4)}"/><circle class="face" r="${f1(b.rad)}"/><use href="#i-${KINDS.has(b.st.k)?b.st.k:'town'}" transform="translate(0,${f1(b.rad*.06)}) scale(${k})"/>${mid?`<use class="star" href="#star" transform="translate(${f1(b.rad*.8)},${f1(-b.rad*.8)}) scale(${sk})"/>`:''}</g></g>`;
   });
   B.forEach((b,i)=>{if(b.lab)h+=`<text class="lb${b.st.skip?' skip':''}" id="lb${i}" x="${f1(b.lx)}" y="${f1(b.ly)}" text-anchor="${b.anc}"></text>`;});
-  h+=`<g id="tv"><g class="bob"><use href="#t-${DRIVERS.includes(trav)?trav:'pup'}"/></g></g>`;
+  const rd=aboard(PKS,mi);G.nRiders=rd.length;
+  h+=`<g id="tv"><g class="bob" id="tvb">${ride==='jeep'?jeepSvg(trav,rd,-1):`<use href="#t-${DRIVERS.includes(trav)?trav:'dino'}"/>`}</g></g>`;
   sc.innerHTML=h; /* built only from numbers and fixed names; place names are added below as plain text */
   B.forEach((b,i)=>{if(b.lab)$('lb'+i).textContent=b.name;});
   G.S=tall?Math.min(1.15,Math.max(.85,W/380)):Math.min(1.3,Math.max(.9,H/440));
@@ -730,6 +804,7 @@ function update(p){
   sc.classList.toggle('moving',(mode==='fake'&&playing)||(mode==='gps'&&moving&&Date.now()-lastFix<15000));
   const nx=nextIdx(),lk=lookIdx();
   if(G.dense&&nx!==G.denseNx){build();return;}
+  if(ride==='jeep'){const rd=aboard(PKS,mi);if(rd.length!==G.nRiders){$('tvb').innerHTML=jeepSvg(trav,rd,rd.length>G.nRiders?rd.length-1:-1);G.nRiders=rd.length;}}
   ST.forEach((st,i)=>{
     let c='bd';
     if(doneAt(st,i))c+=' done';else if(i===nx)c+=' next';
@@ -757,33 +832,48 @@ function update(p){
   else if(nx>0)set('foot',nx===LAST?'Last stop':'Next stop',ST[nx].n,fmtMi(ST[nx].J-mi)+' mi',ST[nx].k);
 }
 
-function speak(text,force){
+/* One voice at a time: a new line waits for the one being said to finish instead of cutting it off.
+   A line that would come too late (the spot is already behind us) is dropped; opt.skip lines are only said if it's quiet. */
+let talk=null,talkId=0;const sayQ=[];
+const talking=()=>!!talk&&Date.now()<talk.until;
+function speak(text,force,opt={}){
   if(!sound&&!force)return;
+  if(force){sayQ.length=0;hush();startTalk(text);return;}
+  if(talking()){if(!opt.skip)sayQ.push({text,at:Date.now(),max:opt.max||12000});return;}
+  startTalk(text);
+}
+function hush(){talk=null;Voice.stop();try{speechSynthesis.cancel();}catch(e){}}
+function talkDone(id){if(!talk||talk.id!==id)return;talk=null;setTimeout(nextTalk,350);}
+function nextTalk(){if(talking())return;while(sayQ.length){const q=sayQ.shift();if(Date.now()-q.at<=q.max){startTalk(q.text);return;}}}
+function startTalk(text){
   lastSpeak=Date.now();
-  const V0=loadVoice();
-  if(V0.engine==='heart'&&Voice.play(text,kSpeed(V0.rate))){try{speechSynthesis.cancel();}catch(e){}return;}
+  const id=++talkId,V0=loadVoice(),words=text.split(/\s+/).length;
+  /* A safety net in case the phone never says it finished. */
+  talk={id,until:Date.now()+(words*380+1500)/Math.min(1,V0.rate||1)};
+  if(V0.engine==='heart'){const sec=Voice.play(text,kSpeed(V0.rate),()=>talkDone(id));if(sec){try{speechSynthesis.cancel();}catch(e){}talk.until=Date.now()+sec*1000+1500;return;}}
   Voice.stop();
-  if(!('speechSynthesis' in window))return;
+  if(!('speechSynthesis' in window)){talk=null;return;}
   try{
-    speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text),V=loadVoice(),v=findVoice(V);
+    speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text),v=findVoice(V0);
     if(v)try{u.voice=v;u.lang=v.lang;}catch(e){}
-    u.rate=V.rate;u.pitch=V.pitch;speechSynthesis.speak(u);
-  }catch(e){}
+    u.rate=V0.rate;u.pitch=V0.pitch;u.onend=u.onerror=()=>talkDone(id);speechSynthesis.speak(u);
+  }catch(e){talk=null;}
 }
 function events(){
   const lk=lookIdx();
-  if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak('Look out your window! '+ST[lk].look);}
+  if(talk&&Date.now()>=talk.until){talk=null;nextTalk();}
+  if(lk>0&&!ST[lk].sd){ST[lk].sd=true;speak(stopLine(ST[lk],PKS),false,{max:10000});}
   /* Stoplight game: call out each light just before we reach it, unless lights come too thick and fast. */
   const LT=trip.lights||[];
   const at=nowMi();
   while((trip.ls|0)<LT.length&&at>=LT[trip.ls|0]-LEAD){
     const i=trip.ls|0,L=LT[i];trip.ls=i+1;
-    if(!curDet()&&at<=L+.02&&(i===0||L-LT[i-1]>.3)&&Date.now()-lastSpeak>6000)speak(`Stoplight number ${i+1}! Is it red or green?`);
+    if(!curDet()&&at<=L+.02&&(i===0||L-LT[i-1]>.3)&&Date.now()-lastSpeak>6000)speak(`Stoplight number ${i+1}! Is it red or green?`,false,{skip:true});
   }
   if(!trip.half&&TOT>3&&mi>=TOT/2&&mi<TOT*.9){trip.half=true;speak("We're halfway there!");}
   if(!trip.almost&&!arrived&&!curDet()&&TOT>1&&TOT-mi<=.3&&lookIdx()<0){trip.almost=true;speak(`Almost there! Look for ${trip.to}!`);}
   if(!arrived&&mi>=TOT-.001){
-    arrived=trip.arrived=true;playing=false;$('arrive').hidden=false;confetti();speak(`We made it to ${trip.to}!`);store.set('awty-trip',trip);
+    arrived=trip.arrived=true;playing=false;$('arrive').hidden=false;confetti();speak(arriveLine(),false,{max:30000});store.set('awty-trip',trip);
   }
 }
 function confetti(){
@@ -812,12 +902,15 @@ const gear=$('gear');
 const openMenu=()=>{gear.classList.remove('holding');$('menu').hidden=false;$('sound').checked=sound;$('fakeCtl').hidden=mode!=='fake';
   $('menuInfo').textContent=(mode==='fake'?'Pretend drive':'Following GPS')+` · ${fmtMi(mi)} of ${Math.round(TOT)} miles`;
   document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===fspd)));};
-gear.addEventListener('pointerdown',e=>{e.preventDefault();try{gear.setPointerCapture(e.pointerId);}catch(x){}gear.classList.add('holding');holdT=setTimeout(openMenu,900);});
-['pointerup','pointercancel'].forEach(ev=>gear.addEventListener(ev,()=>{clearTimeout(holdT);gear.classList.remove('holding');}));
+let downAt=0,hintT=null;
+gear.addEventListener('pointerdown',e=>{e.preventDefault();downAt=Date.now();try{gear.setPointerCapture(e.pointerId);}catch(x){}gear.classList.add('holding');holdT=setTimeout(()=>{$('gearHint').hidden=true;openMenu();},900);});
+['pointerup','pointercancel'].forEach(ev=>gear.addEventListener(ev,e=>{clearTimeout(holdT);gear.classList.remove('holding');
+  /* A quick tap: tell grown-ups how to get in (kids can't end the trip by tapping). */
+  if(e.type==='pointerup'&&Date.now()-downAt<850&&$('menu').hidden){$('gearHint').hidden=false;clearTimeout(hintT);hintT=setTimeout(()=>{$('gearHint').hidden=true;},3500);}}));
 gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openMenu();}});
 gear.addEventListener('contextmenu',e=>e.preventDefault());
 $('closeMenu').addEventListener('click',()=>{$('menu').hidden=true;});
-$('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound){Voice.stop();try{speechSynthesis.cancel();}catch(x){}}});
+$('sound').addEventListener('change',e=>{sound=e.target.checked;store.set('awty-sound',sound);if(!sound){sayQ.length=0;hush();}});
 document.querySelectorAll('#fakeCtl .seg button').forEach(b=>b.addEventListener('click',()=>{fspd=+b.dataset.s;document.querySelectorAll('#fakeCtl .seg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(!arrived)playing=true;}));
 $('hereBtn').addEventListener('click',()=>{$('menu').hidden=true;if(!arrived){target=TOT;mi=TOT;}});
 $('restartBtn').addEventListener('click',()=>{trip.mi=0;trip.dets=[];trip.stops.forEach(x=>{x.sd=false;x.seen=false;});trip.half=false;trip.almost=false;trip.arrived=false;store.set('awty-trip',trip);$('menu').hidden=true;enterKids(true);});

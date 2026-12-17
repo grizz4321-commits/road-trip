@@ -601,10 +601,16 @@ const GAMES={
 /* Pick the best few, spread out over the drive, mixing kinds. On quiet routes this
    naturally picks smaller things, because it takes the best of what's there.
    every = the parent's "at least one stop every so many meters". */
-function chooseStops(cands,ix,durS,customs,adj,every,land){
+/* How long a call-out takes to say (on the slow side, so slower voices fit too), plus a breath before the next. */
+const sayLen=look=>('Look out your window! '+(look||'')).split(/\s+/).length*.36+.8+2.5;
+function chooseStops(cands,ix,durS,customs,adj,every,land,timeAt){
   const total=ix.total,mins=durS/60,N=Math.max(mins<8?2:Math.max(3,Math.min(12,Math.round(mins/10))),Math.floor(total/every));
   /* Keep stops apart: never closer than about 45 seconds of driving, and a bit less likely when close. */
   const gap=Math.min(every,Math.max(1500,total/(N+1)*.5)),minSep=Math.min(every*.4,Math.max(700,total/Math.max(60,durS)*45)),lo=Math.min(500,total*.03),hi=total-Math.min(400,total*.03);
+  /* Every call-out must finish before the next one starts. Call-outs begin about 150 ft (46 m) before a stop,
+     and the time between two comes from the route's own driving times where we have them. */
+  const tAt=typeof timeAt==='function'?timeAt:(d=>d/total*durS),
+    clash=(a,b)=>{const [p,q]=a.d<=b.d?[a,b]:[b,a];return tAt(Math.max(0,q.d-46))-tAt(Math.max(0,p.d-46))<sayLen(p.look);};
   let pool=cands.filter(x=>x.d>lo&&x.d<hi).map(x=>({...x,score:x.s+x.fame+(adj[grp(x)]||0)+(x.boost||0)}));
   /* House rule: if there's a Tim Hortons anywhere on the trip, leave Dunkin' off entirely. */
   const isTims=x=>x.sub==='donut'&&/tim horton/i.test(x.full),isDunkin=x=>x.sub==='donut'&&/dunkin/i.test(x.full);
@@ -622,7 +628,7 @@ function chooseStops(cands,ix,durS,customs,adj,every,land){
       for(const x of pool){
         if(x.used||x.score<floor||(floor<4&&count[grp(x)]))continue;
         let v=value(x),ok=true;
-        for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
+        for(const p of picked){const dd=Math.abs(p.d-x.d);if(dd<minSep||clash(p,x)){ok=false;break;}if(dd<gap)v-=1.5*(1-dd/gap);}
         if(ok&&v>=floor&&v>bv){bv=v;best=x;}
       }
       if(!best)break;
@@ -642,7 +648,7 @@ function chooseStops(cands,ix,durS,customs,adj,every,land){
     const bar=games>=3?1:2.5;
     let best=null,bv=-1e9;
     for(const x of pool){
-      if(x.used||x.score<bar||x.d<=s0+sep||x.d>s0+every||x.d>=s1-sep)continue;
+      if(x.used||x.score<bar||x.d<=s0+sep||x.d>s0+every||x.d>=s1-sep||picked.some(p=>clash(p,x)))continue;
       const v=value(x)+3*(1-Math.min(1,Math.abs(x.d-ideal)/(every/2)));
       if(v>bv){bv=v;best=x;}
     }
@@ -680,7 +686,7 @@ async function findStops(ix,durS,opts={}){
     /* A flat valley with a town in it is the town, not open fields. */
     for(let i=list.length-1;i>=0;i--){const f=list[i];if(f.sub==='flats'&&list.some(t=>['town','city','village'].includes(t.sub)&&Math.abs(t.d-f.d)<f.len/2+300&&t.why&&parseFloat(t.why)<=700))list.splice(i,1);}
     list.forEach(x=>{if(opts.nick){const n=opts.nick(x);if(n){x.n=n.t;x.boost=2;if(n.look)x.look=n.look;}}});
-    const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix,durS,customs,adj,everyM(),land);
+    const {picked,ideas,pool}=chooseStops(merge(list,wiki.fame),ix,durS,customs,adj,everyM(),land,opts.timeAt);
     /* The first crossroads with a stoplight on the list gets the fun name. */
     const lit=picked.find(x=>x.sub==='corner'&&x.lit&&!x.boost);if(lit)lit.n='Crazy Corner';
     return {stops:picked.map(asStop),ideas:ideas.map(asStop),lights:detail.lights.map(l=>l.d/MI),status:{...st},pool,acc};

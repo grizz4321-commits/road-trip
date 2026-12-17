@@ -59,4 +59,13 @@ counts more; kinds are mixed; quiet roads get a lower bar so short drives still 
 gets a stoplight-counting game. Removing, adding or renaming stops teaches it what this family likes, and a
 renamed stop keeps its name on later trips. All of that is stored only on the phone.
 
+Every call-out gets to finish before the next one starts. When picking stops, two are never so close that the
+first one's sentence (timed on the slow side, using the route's own driving times, so towns count as slower)
+would still be going when the second one is due. On the road the app also talks one line at a time: a new line
+waits for the current one to end, and one that would come too late is dropped. Stoplight calls are only made
+when it's quiet. On the kids' screen, stop dots that would sit on top of each other move off to the side.
+
+With the Safari jeep, the other four drivers hop in at stops spread across the trip (the last one about
+four-fifths of the way), and that stop's call-out says who climbed aboard.
+
 Map data © OpenStreetMap contributors (ODbL). Map tiles from OpenFreeMap / OpenMapTiles. Terrain from Mapzen terrain tiles (AWS Open Data). Place descriptions from Wikipedia.
