@@ -165,11 +165,11 @@ Voice.on(()=>{voiceNote();voiceLinesNote();});
 renderVoices();
 /* Sound can only start after a tap, so wake the built-in voice's speaker on the first one. */
 document.addEventListener('pointerdown',()=>Voice.unlock(),{capture:true,passive:true});
-/* Built-in voice: load the copy already on the phone; download it on its own only when not on mobile data. */
+/* Built-in voice: load the copy already on the phone; download it on its own only when the phone says it's on Wi-Fi.
+   iPhones (and some others) don't say, so there the parent taps "Download it" instead of losing 105 MB of mobile data. */
 if(loadVoice().engine==='heart')Voice.checkCached().then(have=>{
   if(have)return;const c=navigator.connection;
-  if(c&&(c.saveData||c.type==='cellular'))return;
-  Voice.load();
+  if(c&&!c.saveData&&(c.type==='wifi'||c.type==='ethernet'))Voice.load();
 });
 
 /* ---------- geography helpers ---------- */
