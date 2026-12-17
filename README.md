@@ -43,6 +43,12 @@ GPS positions during a trip never leave the phone. These are free community serv
 - [ ] **Voice license check.** The built-in voice's pronunciation step (`phonemizer.js`) contains eSpeak NG, which is GPL-3.0. That's fine for this open website; check it before a store release, or swap that step for one with a looser license.
 - [ ] **Faster voice.** Making lines uses one phone core. With the offline copy in place it can also turn on "cross-origin isolation", which lets the voice use several cores.
 
+## Possible tickets
+
+Ideas we may pick up later. Not scheduled.
+
+- [ ] **Word filter for place names.** Anyone can edit OpenStreetMap, so a vandalized name could end up on the kids' screen and be read out loud. Check every name that comes from the map or Wikipedia against a list of rude or unsafe words (including common misspellings) before it becomes a stop. A stop with a bad name is dropped and the next-best one takes its place. Names a parent types in are left alone.
+
 ## How stops are picked
 
 The finder tries to point out what a parent would: things you drive over, through or right past
